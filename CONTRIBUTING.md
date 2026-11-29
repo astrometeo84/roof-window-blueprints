@@ -13,7 +13,9 @@ und Werkzeugen: [`docs/entwicklung.md`](docs/entwicklung.md).
    uv run pytest
    uv run yamllint --strict .
    ```
-4. Im echten Home Assistant ausprobieren (`uv run scripts/ha_deploy.py`, siehe Kopf des Skripts).
+4. Im echten Home Assistant ausprobieren: Branch pushen, Blueprint per „Blueprint importieren“
+   vom Zweig holen und den vorgeschlagenen Pfad `astrometeo84/<datei>` übernehmen (Skill
+   `ha-testen`); optional `uv run scripts/ha_deploy.py`, das an denselben Pfad kopiert.
 5. Pull Request nach `main`. Die CI prüft YAML-Stil, Tests und ob Home Assistant die Blueprints lädt.
 
 ## Commit-Präfixe

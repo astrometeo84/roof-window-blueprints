@@ -16,11 +16,13 @@ Home-Assistant-Blueprints rund um ein Dachfenster (roof window, skylight) mit So
 
 ## Installation
 
-Jede Blueprint-Datei hängt am jeweiligen [GitHub-Release](../../releases).
-Template-Blueprints (Fläche – Sonneneinfall) werden nach `config/blueprints/template/dachfenster/`
-kopiert und in `configuration.yaml` unter `template:` mit `use_blueprint:` eingebunden; Beispiel
-und Erklärung der Werte in [`docs/anleitung.md`](docs/anleitung.md). Automations-Blueprints
-folgen.
+Template-Blueprints (Fläche – Sonneneinfall) kommen über „Blueprint importieren“ mit der
+GitHub-URL der Datei auf `main` nach Home Assistant; den vorgeschlagenen Pfad
+`astrometeo84/<datei>` übernehmen. Eingebunden werden sie in `configuration.yaml` unter
+`template:` mit `use_blueprint:`. Ablauf, Aktualisieren (erneut importieren) und Beispiele in
+[`docs/anleitung.md`](docs/anleitung.md). Normaler Weg ist der Import von `main`; am
+[GitHub-Release](../../releases) hängen die Blueprint-Dateien zusätzlich, unverändert mit
+Kommentaren und Versionszeile, für einen festen Stand. Automations-Blueprints folgen.
 
 ## Voraussetzungen
 

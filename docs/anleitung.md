@@ -11,13 +11,22 @@ Alle Entitäts-IDs und Zahlen hier sind **Beispiele**.
 Template-Blueprints legen Sensoren an. Anders als Automations-Blueprints werden sie nicht in der
 Oberfläche eingerichtet, sondern in `configuration.yaml` unter `template:` mit `use_blueprint:`.
 
-1. Die Blueprint-Datei liegt im HA-Konfigurationsordner unter `blueprints/template/`, in einem
-   eigenen Unterordner, z. B. `blueprints/template/dachfenster/flaeche_sonneneinfall.yaml`.
-   - aus dem Release: Datei am [GitHub-Release](../../../releases) herunterladen und dorthin
-     kopieren (Samba-Freigabe, File-Editor- oder SSH-Add-on);
-   - zum Ausprobieren eines Branches: `uv run scripts/ha_deploy.py` (Skill `ha-testen`) kopiert
-     genau an diese Stelle, prüft und lädt neu. Meldet die Prüfung Warnungen, lädt das Skript
-     **nichts** neu und bricht ab (Grund: siehe „Achtung“ unten).
+1. **Blueprint importieren.** Einstellungen → Automationen & Szenen → Blueprints → „Blueprint
+   importieren“, dort die GitHub-URL der Datei von `main` eintragen:
+   `https://github.com/astrometeo84/roof-window-blueprints/blob/main/blueprints/template/dachfenster/flaeche_sonneneinfall.yaml`
+
+   Die Vorschau zeigt Name und Beschreibung des Blueprints und ein Feld für den Pfad. Home
+   Assistant schlägt dort `astrometeo84/flaeche_sonneneinfall` vor (Besitzer des Repos und
+   Dateiname). **Den Vorschlag übernehmen** und speichern. Die Datei liegt danach unter
+   `blueprints/template/astrometeo84/flaeche_sonneneinfall.yaml`, und alle Beispiele hier passen
+   (`path: astrometeo84/flaeche_sonneneinfall.yaml`). Nur mit dem vorgeschlagenen Pfad lässt
+   sich der Blueprint später durch erneutes Importieren aktualisieren (siehe unten).
+
+   Das Repo muss dafür öffentlich sein: Home Assistant holt die Datei ohne Anmeldung von
+   `raw.githubusercontent.com`.
+
+   Ein Template-Blueprint erscheint danach **nicht** in der Liste der Blueprints; sie zeigt nur
+   Automations- und Skript-Blueprints. Ob der Import geklappt hat, zeigt erst Schritt 5.
 2. In `configuration.yaml` unter `template:` eine Instanz anlegen. `path` ist relativ zu
    `blueprints/template/`.
 3. Konfiguration prüfen: Einstellungen → Werkzeuge (früher „Entwicklerwerkzeuge“) → YAML →
@@ -42,8 +51,43 @@ in diesem Fall gar nichts übernommen, die bisherigen Entitäten bleiben mit dem
 Konfigurationsprüfung zeigt den Fehler vorher als Warnung an – vor dem Neuladen oder Neustart
 beheben.
 
-Die Menüpunkte sind nach der HA-Doku beschrieben; die genaue deutsche Beschriftung wird beim
-ersten Live-Test bestätigt.
+### Gut zu wissen zum Import
+
+- **Kommentare gehen verloren.** Home Assistant schreibt die Datei beim Import neu und lässt
+  dabei alle YAML-Kommentare weg, auch die Kopfzeile `# Version: …`. Welche Version
+  installiert ist, sieht man in der Datei deshalb nicht. Die Vorlagen selbst bleiben
+  unverändert.
+- Beim Import trägt Home Assistant die eingegebene URL als `source_url` in die Datei ein.
+- **Entfernen** geht nur über den Zugriff auf die Dateien (File-Editor-Add-on, Samba), weil die
+  Liste der Blueprints Template-Blueprints nicht zeigt. Vorher alle Instanzen aus
+  `configuration.yaml` entfernen und die Template-Entitäten neu laden; solange eine geladene
+  Instanz den Blueprint nutzt, verweigert Home Assistant das Löschen, und eine Instanz ohne
+  Datei legt beim nächsten Start alle Template-Entitäten lahm (siehe „Achtung“ oben).
+- **Meldet der Import „Unsupported domain“**, ist die Template-Integration vermutlich nicht
+  eingerichtet: Es steht weder `template:` in der Konfiguration noch gibt es einen
+  Template-Helfer (Annahme nach dem Quelltext, noch nicht im echten HA gesehen). Dann zuerst die
+  Template-Integration einrichten, z. B. einen Template-Helfer in der Oberfläche anlegen, und
+  den Import wiederholen.
+
+### Blueprint aktualisieren
+
+Eine neue Version kommt über denselben Weg:
+
+1. Wie in Schritt 1 mit derselben URL erneut importieren und den vorgeschlagenen Pfad
+   unverändert lassen. Der Dialog meldet, dass es den Blueprint schon gibt, und **überschreibt
+   die Datei** beim Speichern (laut Quelltext; beim ersten Live-Test zu bestätigen).
+2. Konfiguration prüfen und „Template-Entitäten“ neu laden (Schritt 3 und 4 oben). Das
+   Neuladen liest geänderte Blueprint-Dateien neu ein; ein Neustart ist nicht nötig.
+
+Die Instanz in `configuration.yaml`, `unique_id` und damit die Entität bleiben, wie sie sind.
+
+„Erneut importieren“ im Menü der Blueprint-Liste gibt es für Template-Blueprints nicht, weil
+die Liste sie nicht zeigt. Wurde der Pfad beim ersten Import geändert, scheitert der zweite
+Import mit „File already exists“: Der Dialog überschreibt nur, wenn die Datei unter dem
+**vorgeschlagenen** Pfad liegt.
+
+Die Menüpunkte sind nach dem Quelltext von Home Assistant beschrieben; die genaue deutsche
+Beschriftung wird beim ersten Live-Test bestätigt.
 
 Steht in `configuration.yaml` schon `template: !include templates.yaml` o. Ä., gehört die
 Instanz in diese Datei (als weiterer Listeneintrag `- use_blueprint: …`).
@@ -71,7 +115,7 @@ Planung bzw. in der Prognose-Integration. Achtung: Manche Programme zählen den 
 ```yaml
 template:
   - use_blueprint:
-      path: dachfenster/flaeche_sonneneinfall.yaml
+      path: astrometeo84/flaeche_sonneneinfall.yaml
       input:
         azimut: 180
         neigung: 40

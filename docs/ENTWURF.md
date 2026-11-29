@@ -494,13 +494,14 @@ nur auf dem PC des Nutzers, nie im Container.
 |---|---|---|
 | `sonnengeometrie` | `controme-api` (aiocontrome) | Fachreferenz: Formeln, Zählweise von Azimut und Neigung, Quelle des Sonnenstands in HA, Umrechnung PV → W/m² → lx mit Annahmen, Testwerte, Grenzen. Jede dort genannte Eigenheit braucht einen Test. |
 | `neuer-blueprint` | `neue-app` (wled) | Checkliste aller Stellen bei einem neuen Blueprint oder einer neuen Eingabe: Versionskopf, `extra-files`, `check_version.py`, Upload-Liste im Release-Workflow (als Text an den Nutzer), Tests, CI-Fixtures (minimal und vollständig), README, `anleitung.md`. Am Ende die Gegenprobe. |
-| `ha-testen` | `ha-testen` (wled) | Ablauf auf dem PC des Nutzers: Tests, `ha_deploy.py --trocken`, kopieren, Konfiguration prüfen, Automationen und Template-Entitäten neu laden; was der Nutzer prüft (Entwicklerwerkzeuge → Zustände, Traces). Der Container erreicht HA nicht: Der Nutzer checkt den Feature-Branch auf seinem PC aus, führt die Befehle aus, die Claude Code nennt, und merged den PR erst nach dem Test. |
+| `ha-testen` | `ha-testen` (wled) | Ablauf: Claude Code pusht den Arbeitszweig. Der Nutzer holt den Blueprint über „Blueprint importieren“ mit der GitHub-URL vom PR-Zweig und übernimmt den vorgeschlagenen Pfad `astrometeo84/<datei>`. Danach Instanz anlegen, Konfiguration prüfen und die Template-Entitäten neu laden (bei Automations-Blueprints die Automationen). Neuer Stand: mit unverändertem Pfad erneut importieren, der Dialog überschreibt die Datei. „Erneut importieren“ in der Blueprint-Liste gibt es für Template-Blueprints nicht. Beim Import gehen alle Kommentare verloren. Optional `ha_deploy.py` mit demselben Pfad. Dann die Zustände prüfen, bei Automationen auch die Traces. Der Container erreicht HA nicht; der PR wird erst nach dem Test gemergt. |
 | `security-secrets` | `security-secrets` (aiocontrome) | gekürzt: HA-Token nur in `.ha.env` auf dem PC des Nutzers (in `.gitignore`, nie ausgeben), GitHub-App-Schlüssel, keine privaten Hausdaten, Prüfliste vor jedem Commit (`git diff --cached`). |
 
 Ein Skill `release` wie bei aiocontrome entfällt, das übernimmt release-please.
 
 `scripts/ha_deploy.py` aus wled erweitern: beide Blueprint-Arten kopieren
-(`blueprints/automation/dachfenster/`, `blueprints/template/dachfenster/`), Konfiguration prüfen,
+(`blueprints/automation/dachfenster/`, `blueprints/template/dachfenster/`; Ziel:
+`blueprints/<art>/astrometeo84/<datei>` wie beim Import), Konfiguration prüfen,
 Automationen **und** Template-Entitäten neu laden. Einstellungen in `.ha.env` (Vorlage
 `.ha.env.example`, Ziel per Samba-Freigabe oder `scp`).
 

@@ -266,7 +266,8 @@ Zusage für ältere Versionen.
   (`components/automation/services.py`). Die Doku sagt für Automations-Blueprints dasselbe
   („all automations using it pick up the change the next time Home Assistant reloads them“,
   https://www.home-assistant.io/docs/blueprint/), für Template-Blueprints nichts. Live-Bestätigung
-  beim ersten `ha_deploy.py`-Lauf (Skill `ha-testen`).
+  beim ersten Live-Test (Skill `ha-testen`, Abschnitt 3, Punkt 4); das Ergebnis wird dort
+  nachgetragen.
 - **Aufbau – belegt** (mitgeliefertes Beispiel
   `components/template/blueprints/inverted_binary_sensor.yaml`, `components/template/config.py`):
   Die Entität steht oben im Blueprint unter dem Plattformschlüssel (`sensor:`), Eingaben kommen

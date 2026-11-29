@@ -60,12 +60,39 @@ def test_umgebung_hat_vorrang(tmp_path, monkeypatch):
     assert cfg == {"HA_URL": "http://neu", "HA_TOKEN": "aus-datei"}
 
 
-def test_kopiert_beide_arten_mit_relativem_pfad(quelle, tmp_path):
+# Wohin "Blueprint importieren" eine Datei legt, wenn man den vorgeschlagenen Pfad
+# übernimmt (<art>/<Besitzer>/<datei>, Skill ha-testen); ha_deploy.py muss dieselbe
+# Datei treffen, sonst gibt es sie in HA zweimal.
+IMPORT_PFADE = {
+    "automation/dachfenster/warnung.yaml": "automation/astrometeo84/warnung.yaml",
+    "template/dachfenster/einfall.yaml": "template/astrometeo84/einfall.yaml",
+}
+
+
+def test_kopiert_beide_arten_an_den_pfad_des_imports(quelle, tmp_path):
     ziel = tmp_path / "ha_blueprints"
     ziel.mkdir()
     assert ha_deploy.kopieren(str(ziel), trocken=False, quelle=quelle) == 2
-    for relativ in ("automation/dachfenster/warnung.yaml", "template/dachfenster/einfall.yaml"):
-        assert (ziel / relativ).read_bytes() == (quelle / relativ).read_bytes()
+    for relativ, in_ha in IMPORT_PFADE.items():
+        assert (ziel / in_ha).read_bytes() == (quelle / relativ).read_bytes()
+    assert not (ziel / "automation" / "dachfenster").exists()
+    assert not (ziel / "template" / "dachfenster").exists()
+
+
+def test_ordner_in_ha_ist_der_besitzer_aus_source_url():
+    """Der Import schlägt <Besitzer>/<datei> vor, den Besitzer nimmt HA aus der URL.
+
+    importer.py: suggested_filename = f"{parsed_import_url.parts[1]}/{parsed_import_url.parts[-1]}"
+    """
+    from conftest import blueprint_dateien, load_blueprint
+
+    dateien = blueprint_dateien()
+    if not dateien:
+        pytest.skip("noch keine Blueprints")
+    for datei in dateien:
+        url = load_blueprint(datei)["blueprint"]["source_url"]
+        besitzer = url.removeprefix("https://github.com/").split("/")[0]
+        assert ha_deploy.HA_ORDNER == besitzer, datei
 
 
 def test_trocken_kopiert_nichts(quelle, tmp_path, capsys):
@@ -74,7 +101,7 @@ def test_trocken_kopiert_nichts(quelle, tmp_path, capsys):
     ha_deploy.kopieren(str(ziel), trocken=True, quelle=quelle)
     assert not list(ziel.iterdir())
     ausgabe = capsys.readouterr().out
-    assert "template/dachfenster/einfall.yaml" in ausgabe.replace("\\", "/")
+    assert "template/astrometeo84/einfall.yaml" in ausgabe.replace("\\", "/")
 
 
 def test_fehlender_zielordner(quelle, tmp_path):
@@ -87,8 +114,8 @@ def test_scp_ruft_je_datei_scp_mit_schraegstrich(quelle, monkeypatch):
     monkeypatch.setattr(ha_deploy.subprocess, "run", lambda befehl, check: aufrufe.append(befehl))
     ha_deploy.kopieren("root@ha:/config/blueprints/", trocken=False, quelle=quelle)
     assert [b[-1] for b in aufrufe] == [
-        "root@ha:/config/blueprints/automation/dachfenster/warnung.yaml",
-        "root@ha:/config/blueprints/template/dachfenster/einfall.yaml",
+        "root@ha:/config/blueprints/automation/astrometeo84/warnung.yaml",
+        "root@ha:/config/blueprints/template/astrometeo84/einfall.yaml",
     ]
 
 
@@ -101,7 +128,7 @@ def test_scp_fehler_ohne_adresse_und_mit_hinweis(quelle, monkeypatch, capsys):
     with pytest.raises(SystemExit) as fehler:
         ha_deploy.kopieren("root@ha-geheim.example:/config/blueprints/", trocken=False, quelle=quelle)
     meldung = str(fehler.value) + capsys.readouterr().out
-    assert "automation/dachfenster/" in meldung and "mkdir -p" in meldung
+    assert "automation/astrometeo84/" in meldung and "mkdir -p" in meldung
     assert "ha-geheim.example" not in meldung
 
 

@@ -41,8 +41,11 @@ im Wurzelverzeichnis (steht in .gitignore, der Token gehört nicht ins Repo):
                          /Volumes/config/blueprints
                        oder ein scp-Ziel über das SSH-Add-on:
                          root@homeassistant.local:/config/blueprints/
-                       Darunter landen die Dateien mit demselben relativen Pfad
-                       wie im Repo, z. B. automation/dachfenster/….
+                       Darunter landen die Dateien dort, wo "Blueprint
+                       importieren" sie mit dem vorgeschlagenen Pfad ablegt:
+                       <art>/astrometeo84/<datei>, z. B.
+                       template/astrometeo84/flaeche_sonneneinfall.yaml
+                       (im Repo: blueprints/template/dachfenster/…).
     HA_URL             optional, z. B. http://homeassistant.local:8123
     HA_TOKEN           optional, langlebiger Zugriffstoken (Profil → Sicherheit)
 
@@ -71,6 +74,13 @@ ENV_DATEI = WURZEL / ".ha.env"
 
 # benutzer@host:pfad – aber kein Windows-Laufwerk wie C:\...
 SCP_MUSTER = re.compile(r"^[^\\/:@\s]+@[^\\/:\s]+:")
+
+# Ordner in HA unter blueprints/<art>/: So schlägt "Blueprint importieren" den Pfad
+# vor (<Besitzer aus der GitHub-URL>/<Dateiname>, importer.py), und so steht er in
+# der Anleitung. Wer importiert und später dieses Skript nimmt, überschreibt damit
+# dieselbe Datei statt eine zweite anzulegen. Der Ordner im Repo (dachfenster/)
+# spielt in HA keine Rolle; die Dateinamen sind eindeutig (test_struktur.py).
+HA_ORDNER = "astrometeo84"
 
 # Reihenfolge ist Absicht: erst prüfen, dann neu laden.
 NEU_LADEN = (
@@ -113,8 +123,13 @@ def blueprint_dateien(quelle: Path | None = None) -> list[Path]:
     return sorted(p.relative_to(quelle) for p in quelle.glob("**/*.yaml"))
 
 
+def ha_pfad(relativ: Path) -> PurePosixPath:
+    """Pfad in HA unter blueprints/: automation/dachfenster/x.yaml → automation/astrometeo84/x.yaml."""
+    return PurePosixPath(relativ.parts[0], HA_ORDNER, relativ.name)
+
+
 def kopieren(ziel: str, trocken: bool, quelle: Path | None = None) -> int:
-    """Kopiert jede Datei an denselben relativen Pfad unter ``ziel``; liefert die Anzahl."""
+    """Kopiert jede Datei an ihren Pfad in HA (``ha_pfad``) unter ``ziel``; liefert die Anzahl."""
     quelle = QUELLE if quelle is None else quelle
     dateien = blueprint_dateien(quelle)
     if not dateien:
@@ -122,10 +137,11 @@ def kopieren(ziel: str, trocken: bool, quelle: Path | None = None) -> int:
         return 0
     scp = ist_scp_ziel(ziel)
     for relativ in dateien:
+        in_ha = ha_pfad(relativ)
         if scp:
             # scp braucht "/" auch dann, wenn das Skript unter Windows läuft.
-            entfernt = ziel.rstrip("/") + "/" + str(PurePosixPath(*relativ.parts))
-            print("scp  ->", relativ)
+            entfernt = ziel.rstrip("/") + "/" + str(in_ha)
+            print("scp  ->", in_ha)
             if not trocken:
                 try:
                     subprocess.run(["scp", "-q", str(quelle / relativ), entfernt], check=True)
@@ -133,14 +149,14 @@ def kopieren(ziel: str, trocken: bool, quelle: Path | None = None) -> int:
                     # Eigene Meldung statt Traceback: Der Traceback zeigte die
                     # Befehlszeile samt Adresse. scp legt fehlende Ordner nicht an.
                     raise SystemExit(
-                        f"scp fehlgeschlagen (Rückgabe {fehler.returncode}) bei {relativ}.\n"
-                        f"Gibt es den Ordner {PurePosixPath(*relativ.parent.parts)}/ unter "
+                        f"scp fehlgeschlagen (Rückgabe {fehler.returncode}) bei {in_ha}.\n"
+                        f"Gibt es den Ordner {in_ha.parent}/ unter "
                         "HA_BLUEPRINT_ZIEL? Einmalig anlegen, z. B. im Terminal des SSH-Add-ons "
                         "mit mkdir -p."
                     ) from None
             continue
-        datei = Path(ziel) / relativ
-        print("copy ->", relativ)
+        datei = Path(ziel) / in_ha
+        print("copy ->", in_ha)
         if trocken:
             continue
         if not Path(ziel).is_dir():

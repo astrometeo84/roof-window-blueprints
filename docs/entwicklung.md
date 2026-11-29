@@ -102,6 +102,7 @@ geprüft, ob die Tests anschlagen.
 | 3 | `ha_deploy.py`: Abbruch bei Warnungen mit Exit-Code 0 | `test_warnungen_brechen_ab_und_laden_nichts`, `test_main_endet_bei_warnungen_mit_1` |
 | 3 | CI, PR #3: falscher `path` in der Fixture (Commit + Revert) – HA-Job rot (Exit-Code 1) | `test_fixture_template_instanzen_passen_zum_blueprint` und HA-Job |
 | 3 | CI, PR #3: unbekannter Schlüssel in einer Instanz (Commit + Revert) – **vom HA-Job nicht erkannt** (wie erwartet; nur Log-Meldung) | nur `test_fixture_template_instanzen_passen_zum_blueprint` |
+| 3 | `ha_deploy.py`: Ziel wieder wie der Repo-Ordner (`HA_ORDNER = "dachfenster"` statt des Pfads, den der Import vorschlägt; in einer Wegwerf-Kopie) | `test_kopiert_beide_arten_an_den_pfad_des_imports`, `test_ordner_in_ha_ist_der_besitzer_aus_source_url`, `test_trocken_kopiert_nichts`, `test_scp_ruft_je_datei_scp_mit_schraegstrich`, `test_scp_fehler_ohne_adresse_und_mit_hinweis` |
 
 ## Workflows
 

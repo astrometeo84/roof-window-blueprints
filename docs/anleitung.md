@@ -192,3 +192,9 @@ der Innenfläche. Der Fleck fällt deshalb tiefer in den Raum: bei 40° Neigung 
 - Scheint die Sonne schräg herein, verschiebt sich der Fleck auch zur Seite, bei 30° Abweichung von der
   Fensterrichtung etwa 0,35 m (Sonne 18° hoch) bis 0,65 m (10°). Darum auch links und rechts einen
   Rand zugeben (y_S kleiner, b_S größer).
+
+### Ablauf
+
+Oben steht, welche Position der Rollladen haben soll, unten, ob und wann er fährt.
+
+![Entscheidungsbaum der Beschattung: oben Prüfung, Modus, Regeln und Ziel, unten die Ausführung](bilder/flow-beschattung.svg)

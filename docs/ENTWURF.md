@@ -160,8 +160,10 @@ auf der Fläche ab etwa 40 000 lx. Die Umrechnung ist eine Schätzung (etwa ±15
 
 Neu gefasst am 29.11.2026, ergänzt am 04.12.2026 nach Tests am Gerät (nur Spezifikation, gebaut
 wird in Etappe 7). Die früheren Varianten A/B/C und die feste `position_beschattung` entfallen.
-Grundlage ist der Entscheidungsbaum `docs/bilder/flow-beschattung.svg`; die Maße zeigt die Skizze
-`docs/bilder/dachfenster-geometrie.svg`.
+Grundlage ist der Entscheidungsbaum; die Maße zeigt die
+[Skizze](bilder/dachfenster-geometrie.svg). Maßgeblich ist der Text, das Bild ist die Übersicht.
+
+![Entscheidungsbaum der Beschattung: oben Prüfung, Modus, Regeln und Ziel, unten die Ausführung](bilder/flow-beschattung.svg)
 
 Für das Dachfenster läuft **nur dieser Blueprint**, nicht zusätzlich Cover Automation v2
 ([CA v2](https://github.com/TheRealSimon42/ha-blueprints/blob/main/docs/cover_automation_v2.md)).
@@ -419,9 +421,12 @@ docs/
   anleitung.md                   # Checkliste in Teilen, use_blueprint-Beispiele, Gut zu wissen, Fehlersuche
   entwicklung.md                 # Physik, Testaufbau, „Taugen die Tests etwas?“, Workflows, Versionen
   LIVE_TESTS.md                  # optionale Live-Prüfung gegen das echte HA (7.5)
+  bilder/                        # SVG-Bilder, erzeugt von den Skripten skizze_… und flow_…
 scripts/
   check_version.py               # Version im Kopf jedes Blueprints gegen den Tag prüfen
   ha_deploy.py                   # Blueprints aus dem Arbeitsverzeichnis ins echte HA spielen
+  skizze_dachfenster.py          # zeichnet docs/bilder/dachfenster-geometrie.svg
+  flow_beschattung.py            # zeichnet docs/bilder/flow-beschattung.svg (Entscheidungsbaum 4.3)
   run-live-tests.ps1             # startet die Live-Prüfung auf dem Windows-PC (Token per Read-Host)
 tests/
   conftest.py                    # HA-Template-Umgebung nachgebaut, Vorlagen direkt aus den Blueprints
@@ -853,6 +858,13 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
     beginnt erst danach eine Pause aus Schritt 1: Wird es nach der Pause nachgeholt oder gilt es als
     verpasst?
   - Läuft Home Assistant zur Öffnungszeit nicht (Neustart, Update): Wird das Morgen-Öffnen nachgeholt?
+  - Laibung: Der nötige Rand hängt von h und Δ ab (β = 40°, d = 30 cm, Δ = 0°: rund 1,1 m bei h = 10°,
+    fast 0 bei h = 50°, darüber leicht negativ). Reicht ein fester Rand, oder kommt die Laibungstiefe
+    gleich als Eingabe in die Rechnung? Bei schräger Sonne verschiebt sich der Fleck auch seitlich um
+    d · cos β · sin Δ / tan h.
+  - Steht der Rollladen schon auf 0 % oder 100 %: Wie verhindert die Automatik, dass „100 % und 0 %
+    immer“ und der Nachtmodus bei jeder Auswertung denselben Befehl erneut senden (Akku, Beginn der
+    Wartezeit)?
   - Prüfwerte für h ≤ 0, cos θ ≤ 0 und die beiden Minima (Boden- und Tisch-Ziel, p_Fleck und p_Hitze)
 - ~~Erforderliche Prüfungen auf dem Release-PR~~ entschieden: schließen und wieder öffnen (6.7)
 - ~~`bump-minor-pre-major`~~ entschieden: `true` (6.3)

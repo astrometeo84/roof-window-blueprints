@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-STAND = "28.11.2026"
+STAND = "04.12.2026"
 WURZEL = Path(__file__).resolve().parent.parent
 ZIEL = WURZEL / "docs" / "bilder" / "flow-beschattung.svg"
 
@@ -348,9 +348,13 @@ def zeichnen() -> str:
                       ["Pause an oder", "Automatik aus"], ein=["Pause", "Schalter", "p_Ziel"], aus=["nein", "ja"],
                       symbol="if", rechts=True)
     rein1.y = pausiert.ein_punkt(2)[1] - 15
-    kontakt = Knoten(pausiert.x + 60, zeile_e, "Fensterkontakt", symbol="FK", symbolgroesse=9.5, farbe="#A9D4F5",
-                     aus=[""], status=[("ring", "Shelly BLU, wie in 4.4")])
-    fenster = Knoten(pausiert.rechte_kante + 70, ya1, "Fenster offen?", ["offen: nicht fahren"],
+    rollladen_e = Knoten(pausiert.x + 40, zeile_e, "Rollladen: Zustand", symbol="io", farbe="#A9D4F5", aus=[""],
+                         status=[("ring", "unavailable, unknown")])
+    verfuegbar = Knoten(pausiert.rechte_kante + 70, ya1, "Verfügbar?", ["sonst nicht fahren"],
+                        ein=["Zustand", "p_Ziel"], aus=["ja", "nein"], symbol="if", rechts=True)
+    kontakt = Knoten(verfuegbar.x + 60, zeile_e, "Fensterkontakt", symbol="FK", symbolgroesse=9.5, farbe="#A9D4F5",
+                     aus=[""], status=[("ring", "derselbe Kontakt wie in 4.4")])
+    fenster = Knoten(verfuegbar.rechte_kante + 70, ya1, "Fenster offen?", ["offen: nicht fahren"],
                      ein=["Fenster", "p_Ziel"], aus=["zu", "offen"], symbol="if", rechts=True)
     nacht_e = Knoten(fenster.rechte_kante + 30, zeile_e, "Nachtmodus", symbol="N", farbe="#A9D4F5", aus=[""])
     zeit_e = Knoten(fenster.rechte_kante + 30, zeile_e + 54, "Öffnungszeit", symbol="t", farbe="#A9D4F5", aus=[""])
@@ -364,23 +368,35 @@ def zeichnen() -> str:
     nach_zu = Knoten(x_links, tagnacht.aus_punkt(1)[1] - 6, "→ zu (0 %)", symbol="→", farbe="#BFE6B9", ein=[""])
     stopp_pause = Knoten(pausiert.rechte_kante + 20, ya1 + 110, "keine Fahrt", symbol="×", farbe="#DDDDDD", ein=[""],
                          status=[("blau", "Ende wie CA v2: Nachtmodus nachholen,"),
-                                 ("blau", "Beschattung neu bewerten, Öffnen nicht nachholen")])
+                                 ("blau", "Beschattung neu bewerten, Öffnen nicht nachholen"),
+                                 ("gruen", "Öffnen verpasst: zu, bis jemand von Hand öffnet"),
+                                 ("gruen", "nach Öffnungszeit über 5 % offen: gilt als erfolgt"),
+                                 ("gruen", "aktuelle Position ist der neue Bezug")])
+    stopp_aus = Knoten(verfuegbar.rechte_kante + 60, ya1 + 110, "keine Fahrt", symbol="×", farbe="#DDDDDD", ein=[""],
+                       status=[("gruen", "nach der Rückkehr 60 s warten,"),
+                               ("gruen", "dann Hand prüfen und nachholen")])
     stopp_fenster = Knoten(fenster.rechte_kante + 60, ya1 + 142, "keine Fahrt", symbol="×", farbe="#DDDDDD",
                            ein=[""], status=[("gruen", "nach dem Schließen nachholen")])
     stopp_tag = Knoten(x_links, ya1 + 124, "bleibt, wie er ist", symbol="×", farbe="#DDDDDD", ein=[""],
                        status=[("ring", "z. B. vor dem Morgen-Öffnen")])
+
+    # Die obere Zeile der Ausführung ist breiter als die Regeln: Bild bis hinter ihre Statuszeilen
+    breite = max(breite, int(max(k.x + 14 + max([k.b] + [textbreite(s, 11.5) for _, s in k.status])
+                                 for k in (nach_tag, nach_zu, stopp_tag)) + 36))
 
     # ---------------- Ausführung, Zeile 2: Handbedienung, Filter, Fahrt ----------------
     ya2 = ya1 + 272
     ist = Knoten(34, ya1 + 202, "Position p_ist", symbol="io", farbe="#A9D4F5", aus=[""],
                  status=[("ring", "HomeKit-Controller")])
     rein2 = Knoten(34, 0, "→ Tag", symbol="→", farbe="#BFE6B9", aus=[""])
-    hand = Knoten(34 + max(ist.b, rein2.b) + 70, ya2, "Handbedienung?", ["Abweichung > 20 %"],
-                  ein=["p_ist", "p_Ziel"], aus=["nein", "ja"], symbol="if", rechts=True,
-                  status=[("gruen", "wie CA v2: unter 5 % nichts, 5–20 % nachführen")])
-    rein2.y = hand.ein_punkt(1)[1] - 15
+    befehl = Knoten(34, 0, "Letzter Befehl", symbol="p", farbe="#A9D4F5", aus=[""])
+    hand = Knoten(34 + max(ist.b, befehl.b, rein2.b) + 70, ya2, "Handbedienung?", ["Abweichung vom letzten", "Befehl ≥ 5 %, geprüft", "im Stillstand und erst", "60 s nach dem Befehl"],
+                  ein=["p_ist", "Befehl", "p_Ziel"], aus=["nein", "ja"], symbol="if", rechts=True,
+                  status=[("gruen", "unter 5 %: Toleranz"), ("ring", "anders als CA v2: kein Nachführen")])
+    befehl.y = hand.ein_punkt(1)[1] - 15
+    rein2.y = hand.ein_punkt(2)[1] + 18
     filter_ = Knoten(hand.rechte_kante + 70, ya2, "Fahrt-Filter",
-                     ["Änderung ≥ 10 %", "Abstand ≥ 20 min", "Tisch belegt: 5 min", "100 % und 0 % immer"],
+                     ["Änderung ≥ 10 %", "Abstand ≥ 20 min", "Schließen für Tisch: 5 min", "100 % und 0 % immer"],
                      ein=["p_Ziel"], aus=["fahren"], symbol="ƒ", rechts=True, farbe="#6FC26B",
                      status=[("gruen", "Werte einstellbar")])
     _, filter_y = filter_.aus_punkt(0)
@@ -388,7 +404,10 @@ def zeichnen() -> str:
                     farbe="#63A9E3", ein=[""], status=[("ring", "Solar-Rollladen SSL SK08")])
     rein_zu = Knoten(fahren.x - 200, ya2 + 140, "→ zu (0 %)", symbol="→", farbe="#BFE6B9", aus=[""])
     stopp_hand = Knoten(hand.rechte_kante + 20, ya2 + 140, "Automatik pausiert", symbol="×", farbe="#DDDDDD",
-                        ein=[""], status=[("gruen", "bis Raum 30 min leer, spätestens morgens")])
+                        ein=[""], status=[("gruen", "5–20 %: bis Raum 30 min leer, höchstens 2 h"),
+                                 ("gruen", "über 20 %: bis Raum 30 min leer, spätestens Öffnungszeit"),
+                                 ("ring", "in der Pause schließt nur der Nachtmodus"),
+                                 ("gruen", "danach ist die aktuelle Position der neue Bezug")])
 
     einstellbar = [
         (None, "Im Blueprint einstellbar (Startwerte)", True),
@@ -398,20 +417,21 @@ def zeichnen() -> str:
         (None, "Fleck: x_max · Schreibtisch x_S, y_S, t_S, b_S, z_S · p_min 20 %", False),
         (None, "Fenster: z_K, s_F, y_F, l_F, b_F · Aufsetzpunkt und Glas-Endpunkt", False),
         (None, "Fahrten: Änderung 10 % · Abstand 20 min, Tisch 5 min · 100 % und 0 % immer", False),
-        (None, "Hand: Abweichung über 20 % · Pause bis Raum 30 min leer, spätestens morgens", False),
+        (None, "Hand: Wartezeit nach Befehl 60 s · Toleranz 5 %", False),
+        (None, "Handpause, bis Raum 30 min leer: 5–20 % höchstens 2 h, über 20 % bis Öffnungszeit", False),
         (None, "Hausweit wie Cover Automation v2", True),
-        ("blau", "Pause: input_boolean.rolladen_pause_aktiv, an = pausiert, auch der Hitzeschutz", False),
+        ("blau", "Pause: Helfer (input_boolean), an = pausiert, auch der Hitzeschutz", False),
         ("blau", "Ende der Pause: Nachtmodus nachholen, Beschattung neu bewerten,", False),
         ("blau", "verpasstes Morgen-Öffnen wird nicht nachgeholt", False),
-        ("blau", "Nachtmodus: input_boolean.nachtmodus, an = zu (0 %)", False),
-        ("blau", "Morgen-Öffnen: input_datetime.rolladen_oeffnungszeit (nur Uhrzeit)", False),
+        ("blau", "Nachtmodus: Helfer (input_boolean), an = zu (0 %)", False),
+        ("blau", "Morgen-Öffnen: Helfer (input_datetime, nur Uhrzeit)", False),
     ]
     x_info = fahren.rechte_kante + 40
     y_info = ya1 + 196
     h_info = len(einstellbar) * 18.6 + 14
 
-    ausfuehrung = [pause, automatik, rein1, pausiert, kontakt, fenster, nacht_e, zeit_e, tagnacht, nach_tag, nach_zu,
-                   stopp_pause, stopp_fenster, stopp_tag, ist, rein2, hand, filter_, fahren, rein_zu, stopp_hand]
+    ausfuehrung = [pause, automatik, rein1, pausiert, rollladen_e, verfuegbar, stopp_aus, kontakt, fenster, nacht_e, zeit_e, tagnacht, nach_tag, nach_zu,
+                   stopp_pause, stopp_fenster, stopp_tag, ist, befehl, rein2, hand, filter_, fahren, rein_zu, stopp_hand]
     unten_a = max(max(k.unten for k in ausfuehrung), y_info + h_info + 8)
     hoehe = int(unten_a + 10 + 20)
 
@@ -429,7 +449,7 @@ def zeichnen() -> str:
     gruppe(g4x, 120, breite4, unten_oben - 120, "Regeln: Position folgt der Sonne", "gruen")
     gruppe(g5x, 120, breite5, ziel.unten - 120 + 12, "Ziel", "gruen")
     gruppe(20, oben_a, breite - 40, unten_a - oben_a + 10,
-           "Ausführung: Pause, Fenster, Tag und Nacht, Handbedienung, Fahrt", "gruen")
+           "Ausführung: Pause, Verfügbarkeit, Fenster, Tag und Nacht, Handbedienung, Fahrt", "gruen")
 
     # ---------------- Leitungen ----------------
     verbindungen = [
@@ -445,13 +465,16 @@ def zeichnen() -> str:
         (ziel.aus_punkt(), weiter.ein_punkt()),
         (pause.aus_punkt(), pausiert.ein_punkt(0)), (automatik.aus_punkt(), pausiert.ein_punkt(1)),
         (rein1.aus_punkt(), pausiert.ein_punkt(2)),
-        (kontakt.aus_punkt(), fenster.ein_punkt(0)), (pausiert.aus_punkt(0), fenster.ein_punkt(1)),
+        (rollladen_e.aus_punkt(), verfuegbar.ein_punkt(0)), (pausiert.aus_punkt(0), verfuegbar.ein_punkt(1)),
+        (verfuegbar.aus_punkt(1), stopp_aus.ein_punkt()),
+        (kontakt.aus_punkt(), fenster.ein_punkt(0)), (verfuegbar.aus_punkt(0), fenster.ein_punkt(1)),
         (pausiert.aus_punkt(1), stopp_pause.ein_punkt()),
         (nacht_e.aus_punkt(), tagnacht.ein_punkt(0)), (zeit_e.aus_punkt(), tagnacht.ein_punkt(1)),
         (fenster.aus_punkt(0), tagnacht.ein_punkt(2)), (fenster.aus_punkt(1), stopp_fenster.ein_punkt()),
         (tagnacht.aus_punkt(0), nach_tag.ein_punkt()), (tagnacht.aus_punkt(1), nach_zu.ein_punkt()),
         (tagnacht.aus_punkt(2), stopp_tag.ein_punkt()),
-        (ist.aus_punkt(), hand.ein_punkt(0)), (rein2.aus_punkt(), hand.ein_punkt(1)),
+        (ist.aus_punkt(), hand.ein_punkt(0)), (befehl.aus_punkt(), hand.ein_punkt(1)),
+        (rein2.aus_punkt(), hand.ein_punkt(2)),
         (hand.aus_punkt(0), filter_.ein_punkt(0)), (hand.aus_punkt(1), stopp_hand.ein_punkt()),
         (filter_.aus_punkt(), fahren.ein_punkt()), (rein_zu.aus_punkt(), fahren.ein_punkt()),
     ]
@@ -466,8 +489,8 @@ def zeichnen() -> str:
         k.zeichnen_status()
 
     # ---------------- Infokästen ----------------
-    titel = f"Beschattung Dachfenster – Entscheidungsbaum (ENTWURF 4.3, Variante D) · Stand {STAND}"
-    unter = "oben: Prüfung, Modus, Regeln und Ziel · unten: Pause, Fenster, Tag und Nacht, Handbedienung, Fahrt"
+    titel = f"Beschattung Dachfenster – Entscheidungsbaum (ENTWURF 4.3) · Stand {STAND}"
+    unter = "oben: Prüfung, Modus, Regeln und Ziel · unten: Pause, Verfügbarkeit, Fenster, Tag und Nacht, Handbedienung, Fahrt"
     b_titel = max(textbreite(titel, 13, True), textbreite(unter, 13)) + 24
     rechteck(24, 54, b_titel, 52, "#FFFFFF", "#999999", 1, 5)
     text(36, 70.5, titel, 13, True, "#444444")

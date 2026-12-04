@@ -757,7 +757,8 @@ identical in both repositories“ aus den Vorbildern entfällt.
      HA-Neustart, kein Flattern (Verzögerungen).
   6. Bestehende Einrichtungen: umbenannte oder entfernte Eingaben sind ein Bruch → `feat!:` und
      `BREAKING CHANGE:`.
-  7. Rollladen: nie einen von Hand weiter geschlossenen Rollladen hochfahren; wenige Fahrten pro Tag.
+  7. Rollladen: nie während einer Handpause einen von Hand weiter geschlossenen Rollladen hochfahren;
+     wenige Fahrten pro Tag.
 - Live-Test-Plan für den Windows-PC des Nutzers: ein Befehl je Schritt mit erwarteter Ausgabe,
   HA-Token nur per `Read-Host`, nur lesend, sofern nichts anderes abgesprochen ist.
 - Bericht: `BELEGT` · `UNBELEGT (Annahme)` · `VERSTÖSSE` · `LIVE-TEST-PLAN` · `Fazit`

@@ -53,8 +53,8 @@ Alles andere ist eine Annahme und wird so benannt.
    (Verzögerungen), Einheit W/kW erkannt.
 6. **Bestehende Einrichtungen.** Umbenannte oder entfernte Eingaben sind ein Bruch →
    `feat!:` und `BREAKING CHANGE:` im Commit.
-7. **Rollladen.** Nie einen von Hand weiter geschlossenen Rollladen hochfahren; nur zurückfahren,
-   wenn er noch auf der Beschattungsposition steht; wenige Fahrten pro Tag (Solar-Akku).
+7. **Rollladen.** Nie während einer Handpause einen von Hand weiter geschlossenen Rollladen
+   hochfahren; wenige Fahrten pro Tag (Solar-Akku).
    Positionen in HA: 0 = zu, 100 = offen.
 8. **Keine SFML-Übernahme, keine privaten Daten** (Koordinaten, Entitäts-IDs, Anlagenwerte).
 

@@ -106,6 +106,11 @@ Installation vorhanden). Home Assistant ab 2025.4.
 | `azimut` | Richtung, in die die Fläche **schaut**, wie ein Kompass: 0 = Nord, 90 = Ost, 180 = Süd, 270 = West | 180 |
 | `neigung` | 0 = waagerecht, 90 = senkrecht; beim Dachfenster die Dachneigung | 40 |
 
+Die Skizze zeigt Ausrichtung A_f (`azimut`), Neigung β (`neigung`) und den Einfallswinkel θ. Der
+untere Teil gehört zur Beschattung (siehe unten). Alle Zahlen sind Beispiele.
+
+![Skizze: Ausrichtung, Neigung, Einfallswinkel, Helligkeit aus der PV und Maße des Raums](bilder/dachfenster-geometrie.svg)
+
 Liegt eine PV-Anlage in derselben Dachfläche, stehen Ausrichtung und Neigung meist in ihrer
 Planung bzw. in der Prognose-Integration. Achtung: Manche Programme zählen den Azimut anders
 (z. B. 0 = Süd); hier gilt immer der Kompass.
@@ -154,3 +159,36 @@ Einträge `- use_blueprint: …` mit eigenem `name` und eigener `unique_id` anle
 steilen Flächen kleiner als bei flachen, im Sommer umgekehrt. Nachrechnen lässt es sich mit dem
 aktuellen Sonnenstand (Werkzeuge → Zustände → `sun.sun`, Attribute `elevation`,
 `azimuth`) und der Formel in `docs/entwicklung.md`.
+
+## Beschattung (in Vorbereitung)
+
+Der Blueprint ist noch nicht gebaut. Beschrieben ist er in `docs/ENTWURF.md` Abschnitt 4.3. Die Maße
+lassen sich aber schon vorbereiten.
+
+### Maße
+
+Alle Maße in Metern. Die Zeichen stehen im unteren Teil der
+[Skizze](bilder/dachfenster-geometrie.svg).
+
+| Zeichen | Was messen |
+|---|---|
+| z_K | Höhe des Kniestocks über dem Boden, bis zu der Kante, an der die Schräge beginnt |
+| s_F | entlang der Schräge: von dieser Kante bis zur Unterkante des Glases. Die Glaskante dafür rechtwinklig zur Schräge auf die Innenfläche übertragen, nicht die Kante der Verkleidung messen |
+| l_F | entlang der Schräge: Länge des Glases |
+| y_F | von der linken Seitenwand (Blick zum Fenster) bis zur linken Glaskante |
+| b_F | Breite des Glases |
+| x_S | waagerecht vom Kniestock bis zur näheren Kante des Schreibtischs |
+| y_S | von der linken Seitenwand bis zur linken Kante des Schreibtischs |
+| t_S, b_S, z_S | Schreibtisch: Tiefe (in den Raum), Breite (entlang des Kniestocks), Höhe der Platte |
+| x_max | waagerecht vom Kniestock: so weit darf der Sonnenfleck am Boden reichen |
+
+**Rand um den Tisch zugeben.** Das Glas liegt 20–30 cm hinter der Innenfläche, gerechnet wird aber mit
+der Innenfläche. Der Fleck fällt deshalb tiefer in den Raum: bei 40° Neigung und 30 cm Laibung gut
+0,5 m, wenn die Sonne 18° hoch steht, und rund 1,1 m bei 10°. Darum:
+
+- Den Schreibtisch zum Fenster hin verlängern (x_S kleiner, t_S um dasselbe Maß größer) und x_max um
+  denselben Rand kleiner wählen. Mit 0,5 m anfangen und nur dann mehr nehmen, wenn tiefe Wintersonne
+  noch auf den Tisch fällt: Ein größerer Rand schließt den Rollladen auch bei hoher Sonne weiter.
+- Scheint die Sonne schräg herein, verschiebt sich der Fleck auch zur Seite, bei 30° Abweichung von der
+  Fensterrichtung etwa 0,35 m (Sonne 18° hoch) bis 0,65 m (10°). Darum auch links und rechts einen
+  Rand zugeben (y_S kleiner, b_S größer).

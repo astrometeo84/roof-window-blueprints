@@ -4,7 +4,7 @@
 Die Skizze erklärt die Größen, die man für die Blueprints braucht:
 Ausrichtung A_f und Sonnenazimut A_s (Draufsicht), Neigung β, Sonnenhöhe h und
 Einfallswinkel θ (Schnitt), die Umrechnung PV-Leistung → Einstrahlung → Helligkeit
-und die Maße für Fleck- und Tisch-Regel (Schnitt und Grundriss des Raums) aus
+und die Maße für die Fleck-Regel mit Boden- und Tisch-Ziel (Schnitt und Grundriss des Raums) aus
 docs/ENTWURF.md (Abschnitt 4.3). Die Regeln selbst zeigt flow-beschattung.svg.
 
 Aufruf (nur Standardbibliothek, keine weitere Abhängigkeit):
@@ -23,7 +23,7 @@ from math import atan2, cos, degrees, radians, sin, tan
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-STAND = "28.11.2026"
+STAND = "04.12.2026"
 BREITE, HOEHE = 1680, 1180
 WURZEL = Path(__file__).resolve().parent.parent
 ZIEL = WURZEL / "docs" / "bilder" / "dachfenster-geometrie.svg"
@@ -307,8 +307,8 @@ def helligkeit():
     text(bx, 502, "Beispiel", 11, True, "#263238", "middle")
     text(1184, 616, "Nur Module derselben Ebene wie das Fenster,", 12)
     text(1184, 634, "DC-Leistung vor dem Wechselrichter, nicht die Einspeisung.", 12)
-    text(1184, 652, "Zu niedrig bei Nulleinspeisung mit vollem Akku,", 12)
-    text(1184, 670, "bei Schnee oder Teilverschattung der Module.", 12)
+    text(1184, 652, "Zu niedrig, wenn der Wechselrichter abregelt (Nulleinspeisung oder", 12)
+    text(1184, 670, "Einspeisegrenze), bei Schnee oder Teilverschattung der Module.", 12)
     text(1184, 688, "Die Umrechnung ist eine Schätzung (etwa ±15 %).", 12)
 
 
@@ -342,8 +342,8 @@ def flaeche(punkte, fuellung, deckkraft=1.0, rand="none", breite=1.0, strich=Non
 
 
 def masse():
-    """Kasten 4: Maße für Fleck- und Tisch-Regel, Schnitt und Grundriss des Raums."""
-    kasten(30, 730, 1620, 430, "#F3FAFB", TUERKIS_TEXT, "Maße für Fleck- und Tisch-Regel",
+    """Kasten 4: Maße für die Fleck-Regel (Boden- und Tisch-Ziel), Schnitt und Grundriss des Raums."""
+    kasten(30, 730, 1620, 430, "#F3FAFB", TUERKIS_TEXT, "Maße für die Fleck-Regel (Boden- und Tisch-Ziel)",
            "Schnitt quer zur Traufe (links) und Grundriss mit Blick zum Fenster (Mitte) · Beispielwerte",
            "#ffffff")
     # Beispiel wie in docs/ENTWURF.md: Tisch 2,0–2,8 m vom Kniestock, Sonne von vorn mit h = 39°
@@ -400,10 +400,10 @@ def masse():
     linie([p(*glas(sf + lf)), p(auf_hoehe(sf + lf, zs), zs)], "#E53935", 1.6, "3 4")
     xm, zm = glas(s_treffer)
     sonne(*p(xm - 1.55 * cos(radians(h)), zm + 1.55 * sin(radians(h))))
-    # Winkel h_p am Boden
+    # Winkel h am Boden (Sonne von vorn, Δ = 0°: dort ist h_p = h)
     bx, by = p(auf_hoehe(sf, 0), 0)
     bogen(bx, by, 34, 180, 180 + h, "#5D4037", 1.4)
-    text(bx - 50, by - 13, "h_p", 12, True, "#5D4037", "middle", halo=True)
+    text(bx - 50, by - 13, "h", 12, True, "#5D4037", "middle", halo=True)
     # Beschriftungen im Schnitt
     rx, ry = dach((s_treffer + sf + lf) / 2, 0.16)
     linie([p(2.08, 2.47), (rx, ry)], "#E65100", 1)
@@ -476,18 +476,18 @@ def masse():
         ("t", "So rechnet die Fleck-Regel", 13, True),
         ("t", "Glasstreifen im Abstand s, von s_F bis s_F + l_F:", 11.5, False),
         ("f", "z = z_K + s · sin β,  x = s · cos β", 12, True),
-        ("t", "Strahl bis auf Tischhöhe z_S:", 11.5, False),
-        ("f", "x_T = x + (z − z_S) · cos Δ / tan h", 12, True),
-        ("f", "y_T = y − (z − z_S) · sin Δ / tan h", 12, True),
+        ("t", "Strahl bis auf die Zielhöhe z_Ziel (Tisch: z_S):", 11.5, False),
+        ("f", "x_T = x + (z − z_Ziel) · cos Δ / tan h", 12, True),
+        ("f", "y_T = y − (z − z_Ziel) · sin Δ / tan h", 12, True),
         ("t", "Trifft (x_T, y_T) den Tisch, deckt der Rollladen den Streifen ab.", 11.5, False),
-        ("t", "Er kommt von oben, also bis knapp über den untersten Treffer:", 11.5, False),
+        ("t", "Er kommt von oben und deckt bis zum untersten Treffer ab:", 11.5, False),
         ("f", "p_Fleck = 100 · (s_Treffer − s_F) / l_F", 12, True),
-        ("t", "Boden-Ziel: genauso, mit z_S = 0 und Fläche ab x_max.", 11.5, False),
+        ("t", "Boden-Ziel: genauso, mit z_Ziel = 0 und Fläche ab x_max.", 11.5, False),
         ("t", "Danach Motorposition über Aufsetzpunkt und Glas-Endpunkt.", 11.5, False),
         ("t", "Bild: β 40°, z_K 1,0 m, s_F 0,3 m, l_F 1,18 m, Tisch 2,0–2,8 m,", 11.5, False),
         ("t", f"z_S 0,75 m, h 39°, Δ 0° → p_Fleck ≈ {p_fleck:.0f} %", 11.5, True),
-        ("t", "Laibung: Das Glas sitzt 20–30 cm hinter der Innenfläche. Bei", 11.5, False),
-        ("t", "Wintersonne fällt der Fleck bis gut 0,5 m tiefer: Rand zugeben.", 11.5, False),
+        ("t", "Laibung: Das Glas sitzt 20–30 cm hinter der Innenfläche. Der Fleck", 11.5, False),
+        ("t", "fällt tiefer (30 cm: h 18° gut 0,5 m, h 10° rund 1,1 m): Rand zugeben.", 11.5, False),
         ("t", "Die Regeln selbst zeigt der Entscheidungsbaum (flow-beschattung.svg).", 11.5, False),
     ]
     for i, (art, inhalt, groesse, fett) in enumerate(zeilen):

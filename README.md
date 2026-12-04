@@ -15,6 +15,8 @@ Home-Assistant-Blueprints rund um ein Dachfenster (roof window, skylight) mit So
 > **Stand:** im Aufbau. Fertig ist „Fläche – Sonneneinfall“; die übrigen Punkte der Liste
 > beschreiben das Ziel (`docs/ENTWURF.md`). Noch ist kein Release veröffentlicht.
 
+![Skizze: Ausrichtung, Neigung, Einfallswinkel, Helligkeit aus der PV und Maße des Raums](docs/bilder/dachfenster-geometrie.svg)
+
 ## Installation
 
 Template-Blueprints (Fläche – Sonneneinfall) kommen über „Blueprint importieren“ mit der

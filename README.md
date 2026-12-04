@@ -6,8 +6,9 @@ Home-Assistant-Blueprints rund um ein Dachfenster (roof window, skylight) mit So
   ausgerichtete und geneigte Fläche.
 - **Fläche – Helligkeit aus PV** (Template-Blueprint): Einstrahlung und Helligkeit auf der Dachfläche,
   geschätzt aus der Leistung einer PV-Anlage in derselben Ebene.
-- **Beschattung** (Automations-Blueprint): Rollladen bei Sonne, Helligkeit und Wärme auf
-  Beschattungsposition, mit wenigen Fahrten pro Tag.
+- **Beschattung** (Automations-Blueprint): Der Rollladen folgt der Sonne. Bei Anwesenheit hält er
+  direkte Sonne vom Schreibtisch fern und begrenzt den Sonnenfleck am Boden, bei Wärme schützt er
+  vor Hitze.
 - **Dachfenster offen – Warnung** (Automations-Blueprint): Meldung bei Regen, beim Weggehen, am Abend
   und bei Wetterwarnungen, solange das Fenster offen ist.
 

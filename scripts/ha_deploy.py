@@ -49,8 +49,12 @@ im Wurzelverzeichnis (steht in .gitignore, der Token gehört nicht ins Repo):
     HA_URL             optional, z. B. http://homeassistant.local:8123
     HA_TOKEN           optional, langlebiger Zugriffstoken (Profil → Sicherheit)
 
-Ohne HA_URL und HA_TOKEN wird nur kopiert. Dann in Home Assistant unter
-Entwicklerwerkzeuge → YAML Automationen und Template-Entitäten von Hand neu laden.
+Ohne HA_URL und HA_TOKEN wird nur kopiert. Dann in Home Assistant von Hand:
+Einstellungen → Werkzeuge → Reiter YAML (/config/tools/yaml), erst „Konfiguration
+prüfen“, dann im Bereich „YAML-Konfiguration neu laden“ → „Automationen“ und
+„Template-Entitäten“. Ausweichweg „Alle YAML-Konfigurationen“ lädt mehr als
+dieses Skript (alles mit einem Reload-Dienst, auch noch nicht übernommene
+Änderungen an anderen Automationen) und hält bei Warnungen nicht an.
 
 Das Skript gibt weder Token noch Adresse aus (Skill security-secrets).
 """

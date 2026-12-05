@@ -23,7 +23,7 @@ from math import atan2, cos, degrees, radians, sin, tan
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-STAND = "04.12.2026"
+STAND = "05.12.2026"
 BREITE, HOEHE = 1680, 1180
 WURZEL = Path(__file__).resolve().parent.parent
 ZIEL = WURZEL / "docs" / "bilder" / "dachfenster-geometrie.svg"
@@ -195,7 +195,7 @@ def draufsicht():
     text(362, 432, "Δ = ±90°: Sonne von der Seite", 11.5, False, "#5D4037")
     text(362, 450, "A_s, A_f ab Nord im Uhrzeigersinn", 11, False, "#5D4037")
     text(44, 652, "A_f: rechtwinklig zur Traufe, Blick nach draußen.", 12)
-    text(44, 670, "Am einfachsten aus SFML übernehmen (Panelgruppe der Fensterseite).", 12)
+    text(44, 670, "Steht meist in der PV-Planung oder der Prognose-Integration.", 12)
     text(44, 688, "A_s liefert Home Assistant laufend über sun.sun (Attribut azimuth).", 12)
 
 
@@ -265,7 +265,7 @@ def schnitt():
     text(584, 664, "θ = 0°: senkrecht auf die Scheibe · 90°: streifend · über 90°: Sonne hinter der Fläche",
          11.5)
     text(584, 682, "Beispiel im Bild: β = 40°, Sonne von vorn (Δ = 0°) mit h = 20° → θ = 30°", 11.5)
-    text(584, 700, "β z. B. aus SFML · h liefert Home Assistant über sun.sun (Attribut elevation)", 11.5)
+    text(584, 700, "β z. B. aus der Prognose-Integration · h liefert Home Assistant über sun.sun (Attribut elevation)", 11.5)
 
 
 def helligkeit():
@@ -482,10 +482,10 @@ def masse():
         ("t", "Trifft (x_T, y_T) den Tisch, deckt der Rollladen den Streifen ab.", 11.5, False),
         ("t", "Er kommt von oben und deckt bis zum untersten Treffer ab:", 11.5, False),
         ("f", "p_Fleck = 100 · (s_Treffer − s_F) / l_F", 12, True),
-        ("t", "Boden-Ziel: genauso, mit z_Ziel = 0 und Fläche ab x_max.", 11.5, False),
+        ("t", "Boden-Ziel: genauso, mit z_Ziel = 0, Fläche ab x_max, mind. p_min.", 11.5, False),
         ("t", "Danach Motorposition über Aufsetzpunkt und Glas-Endpunkt.", 11.5, False),
         ("t", "Bild: β 40°, z_K 1,0 m, s_F 0,3 m, l_F 1,18 m, Tisch 2,0–2,8 m,", 11.5, False),
-        ("t", f"z_S 0,75 m, h 39°, Δ 0° → p_Fleck ≈ {p_fleck:.0f} %", 11.5, True),
+        ("t", f"z_S 0,75 m, h 39°, Δ 0° → p_Fleck ≈ {p_fleck:.1f} %".replace(".", ","), 11.5, True),
         ("t", "Laibung: Das Glas sitzt 20–30 cm hinter der Innenfläche. Der Fleck", 11.5, False),
         ("t", "fällt tiefer (30 cm: h 18° gut 0,5 m, h 10° rund 1,1 m): Rand zugeben.", 11.5, False),
         ("t", "Die Regeln selbst zeigt der Entscheidungsbaum (flow-beschattung.svg).", 11.5, False),
@@ -520,7 +520,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ziel", type=Path, default=ZIEL, help=f"Ausgabedatei (Standard: {ZIEL})")
     args = parser.parse_args(argv)
     args.ziel.parent.mkdir(parents=True, exist_ok=True)
-    args.ziel.write_text(zeichnen(), encoding="utf-8")
+    # newline="\n": Unter Windows schriebe write_text sonst CRLF, eingecheckt ist LF
+    # (.gitattributes), und tests/test_bilder.py vergleicht Byte für Byte.
+    args.ziel.write_text(zeichnen(), encoding="utf-8", newline="\n")
     print("geschrieben:", args.ziel)
     return 0
 

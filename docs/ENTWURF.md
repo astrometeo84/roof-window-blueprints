@@ -866,6 +866,23 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
     immer“ und der Nachtmodus bei jeder Auswertung denselben Befehl erneut senden (Akku, Beginn der
     Wartezeit)?
   - Prüfwerte für h ≤ 0, cos θ ≤ 0 und die beiden Minima (Boden- und Tisch-Ziel, p_Fleck und p_Hitze)
+  - Boden-Ziel „über die ganze Raumbreite“: Die Raumbreite ist keine Eingabe. Strahlen mit y_T
+    außerhalb des Raums treffen die Seitenwand, nicht den Boden. Zählen sie als Treffer (der
+    Rollladen schließt dann mehr als nötig), oder braucht es eine Eingabe für die Raumbreite? Die
+    linke Wand (y_T < 0) ist ohne Eingabe erkennbar, nur die rechte braucht die Raumbreite.
+  - Ebenso die Raumtiefe (Rückwand oder Gegenschräge): Ein Strahl auf die Wand zählt beim
+    Boden-Ziel als Treffer. Das ist die vorsichtige Richtung, ist aber nicht festgelegt.
+  - Sonne seitlich von hinten bei hoher Sonne (cos Δ < 0, cos θ > 0): Der Fleck fällt Richtung
+    Kniestock, x_T kann kleiner als 0 werden (der Strahl trifft die Kniestockwand; z. B. β = 40°,
+    h = 60°, Δ = 180°: x_T an der Glas-Unterkante −0,46 m). Für Boden- und Tisch-Ziel ohne Folgen,
+    solange x_max > 0 und x_S > 0; als Mindestwert im Selektor? Ohne Prüfwert.
+  - Glasstreifen unterhalb der Zielhöhe (z_K + s · sin β ≤ z_S, z. B. niedriger Kniestock): Dann
+    ist z − z_Ziel ≤ 0, und die Formel rechnet rückwärts. Festlegen, dass ein solcher Streifen den
+    Tisch nicht trifft.
+  - Boden- und Tisch-Ziel zugleich: Der Tisch beschattet einen Teil des Bodens, gerechnet wird
+    trotzdem mit dem ganzen Boden. Schließt eher zu viel, also unkritisch.
+  - Sonderfall cos θ ≤ 0 (4.3, Schritt 1): auf vier Stellen gerundet verglichen wie
+    `sonne_trifft_flaeche` in 4.1 oder ungerundet?
 - ~~Erforderliche Prüfungen auf dem Release-PR~~ entschieden: schließen und wieder öffnen (6.7)
 - ~~`bump-minor-pre-major`~~ entschieden: `true` (6.3)
 

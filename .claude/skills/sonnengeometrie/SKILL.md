@@ -298,3 +298,124 @@ Die Tests bauen diese Funktionen in `tests/conftest.py` nach. Weicht der Nachbau
 (z. B. Fehler statt Standardwert), ist der Test wertlos. **Die CI fängt das nicht ab:**
 `check_config` prüft Aufbau und Schema, wertet aber keine Vorlage aus. Den Nachbau sichern nur
 der Beleg in der HA-Doku (hier) und der Vergleich im echten HA (Live-Prüfung, Skill `ha-testen`).
+
+## 6. Beschattung (4.3, gebaut in Etappe 7)
+
+**Quelle ist `docs/ENTWURF.md` Abschnitt 4.3.** Dieser Abschnitt fasst Formeln und Prüfwerte für
+Tests und Prüfung zusammen und legt nichts Neues fest. Weicht er von ENTWURF 4.3 ab, gilt
+ENTWURF; dann hier nachziehen. Offene Fragen stehen in ENTWURF Abschnitt 8 („Beschattung (4.3),
+vor Etappe 7 klären“). Tests zu den Eigenheiten unten entstehen mit dem Blueprint in Etappe 7.
+
+### Bezeichnungen
+
+Wie in der Tabelle „Bezeichnungen“ in ENTWURF 4.3, hier die wichtigsten:
+
+| Zeichen | Bedeutung |
+|---|---|
+| x, y, z | in den Raum ab dem Kniestock; entlang des Kniestocks ab der linken Seitenwand (von innen aufs Fenster geschaut); Höhe über dem Boden |
+| s | entlang der Schräge, ab der Kniestock-Oberkante (Bezugslinie) |
+| z_K; s_F, l_F; y_F, b_F | Kniestockhöhe; Glas-Unterkante und Glaslänge entlang der Schräge; linke Glaskante und Glasbreite |
+| x_S, y_S, t_S, b_S, z_S | Schreibtisch: nähere bzw. linke Kante, Tiefe, Breite, Höhe der Platte |
+| x_max | Boden-Ziel: so weit darf der Fleck in den Raum reichen |
+| z_Ziel; x_T, y_T; s_Treffer | z_S beim Tisch, 0 beim Boden; Punkt, an dem der Strahl z_Ziel erreicht; unterster Glasstreifen, dessen Strahl das Ziel trifft |
+| p_Fleck, p_Hitze, p_min, p_unten | Ergebnis der Regeln, Mindestposition, unterste Position der Hitze-Regel |
+| k; θ_auf, θ_zu | Anteil der Hitze-Regel; Einfallswinkel, ab dem sie zu schließen beginnt bzw. p_unten erreicht |
+| g; p_Motor | Glasanteil 0 … 1; Position nach der Glas-Kalibrierung |
+| h, A_s, A_f, β, θ, Δ | wie in Abschnitt 1 und 2; Δ = A_s − A_f |
+| d | Laibungstiefe (Glas hinter der Innenfläche, senkrecht zur Schräge) |
+
+Positionen in % wie in HA: **0 = zu, 100 = offen**.
+
+### Sonderfall: kein Strahl auf dem Glas
+
+Bei **h ≤ 0 oder cos θ ≤ 0** trifft kein Strahl das Glas: p_Fleck = 100 und p_Hitze = 100, auch
+während der Verzögerung der Prüfung „Sonne auf dem Glas?“ (ein 10 min / aus 30 min). Die
+Rechnung unten (Division durch tan h) gilt also nur für h > 0. Ob cos θ dabei wie bei
+`sonne_trifft_flaeche` (Abschnitt 2) auf vier Stellen gerundet verglichen wird, legt ENTWURF 4.3
+nicht fest (offen, Abschnitt 8).
+
+### Fleck-Regel (kalt und warm)
+
+Nur bei Präsenz und Schalter „Fleck-Regel“ an, sonst p_Fleck = 100.
+
+- **Boden-Ziel** bei „Raum belegt“: z_Ziel = 0, Ziel ist die Fläche x ≥ x_max über die ganze
+  Raumbreite; Ergebnis auf p_min … 100 begrenzt.
+- **Tisch-Ziel** bei „Schreibtisch belegt“: z_Ziel = z_S, Ziel ist das Rechteck
+  x_S … x_S + t_S, y_S … y_S + b_S; Ergebnis auf 0 … 100 begrenzt (darf bis 0 %).
+- p_Fleck = kleinster Wert der aktiven Ziele.
+
+Rechnung je Glasstreifen s (s_F … s_F + l_F), für y = y_F … y_F + b_F:
+
+```
+z   = z_K + s · sin β
+x   = s · cos β
+x_T = x + (z − z_Ziel) · cos Δ / tan h
+y_T = y − (z − z_Ziel) · sin Δ / tan h
+p_Fleck = 100 · (s_Treffer − s_F) / l_F
+```
+
+- Alles ist **linear in s**: Die Treffer auf dem Ziel bilden ein Intervall. Der Rollladen kommt
+  von oben und deckt bis zum **untersten** Treffer ab; offen bleibt s_F … s_Treffer.
+- **Ohne Treffer ist p = 100.** Trifft schon die Glas-Unterkante (s_Treffer = s_F), ist p = 0
+  (beim Boden-Ziel dann p_min).
+- Höhere Streifen landen tiefer im Raum. Liegt der Fleck schon ganz hinter dem Tisch, gibt es
+  keinen Treffer (Prüfwert 9° / 0°: 100).
+- Vorzeichen von y_T (folgt aus der Formel): Δ > 0 heißt Sonne von rechts (von innen gesehen),
+  der Fleck wandert nach links (kleineres y). Im Grundriss der Skizze gestrichelt gezeichnet.
+- **Laibung:** Gerechnet wird mit der Innenfläche. Das Glas liegt d = 20–30 cm dahinter, der
+  Fleck fällt dadurch bei Δ = 0° um d · (cos β / tan h − sin β) tiefer in den Raum (β = 40°,
+  d = 30 cm: h = 18° gut 0,5 m, h = 10° rund 1,1 m). Die Anleitung empfiehlt deshalb einen Rand;
+  ob d in die Rechnung kommt, ist offen (ENTWURF Abschnitt 8, dort auch der seitliche Versatz).
+
+### Hitze-Regel (nur warm)
+
+```
+k       = (cos θ − cos θ_auf) / (cos θ_zu − cos θ_auf)    auf 0 … 1 begrenzt
+p_Hitze = 100 − (100 − p_unten) · k
+```
+
+θ_auf = 60°, θ_zu = 20° (Startwerte); p_unten = p_min bei „Raum belegt“, sonst 0 %. cos θ ist
+dasselbe wie in Abschnitt 2 (Sensor aus 4.1).
+
+### Ziel und Glas-Kalibrierung
+
+- keine Sonne → 100; kalt → p_Fleck; warm → min(p_Fleck, p_Hitze).
+- Glasanteil g = Ergebnis in % / 100, umgerechnet in die Motorposition:
+  `p_Motor = Aufsetzpunkt + g · (Glas-Endpunkt − Aufsetzpunkt)`. 100 % und 0 % bleiben Endlagen.
+- **Abweichung von CA v2:** p_min begrenzt den Glasanteil **vor** der Umrechnung, nicht die
+  Motorposition.
+
+### Prüfwerte (aus ENTWURF 4.3, äußere Vorgabe)
+
+Beispielmaße: β 40°, z_K 1,0 m, s_F 0,3 m, l_F 1,18 m, y_F 1,0 m, b_F 0,94 m; Tisch x_S 2,0 m,
+t_S 0,8 m, y_S 0,6 m, b_S 1,6 m, z_S 0,75 m; Ergebnis auf 0,1 genau.
+
+| Regel | Sonne h / Δ | erwartet |
+|---|---|---|
+| Tisch | 39° / 0° | 66,5 |
+| Tisch | 39° / 30° | 75,6 |
+| Tisch | 20° / 0° | 18,5 |
+| Tisch | 60° / 0° | 100 |
+| Tisch, trifft seitlich noch | 20° / 40° | 33,5 |
+| Tisch, seitlich vorbei | 20° / −40° | 100 |
+| Tisch, schon die Glas-Unterkante trifft | 12° / 0° | 0 |
+| Tisch, Fleck ganz hinter dem Tisch | 9° / 0° | 100 |
+| Boden, x_max 3,0 m | 39° / 0° | 70,5 |
+| Boden, x_max 3,6 m | 39° / 0° | 100 |
+| Boden, x_max 3,0 m, p_min 20 % greift | 20° / 0° | 20 |
+| Hitze, p_unten 20 / 0 | 18° / 0° | 36,7 / 20,8 |
+| Hitze, p_unten 20 / 0 | 40° / 60° | 56,6 / 45,7 |
+| Hitze, p_unten 20 / 0 | 55° / 150° | 100 / 100 |
+| Hitze, p_unten 20 / 0 | 60° / 0° | 20 / 0 |
+| Kalibrierung, Aufsetzpunkt 8 %, Glas-Endpunkt 92 % | 66,5 % Glas | 63,9 % Motor |
+
+- Bei der Kalibrierung ist der Eingang 66,5 % gerundet; mit dem ungerundeten Tischwert ergibt
+  sich 63,8 %. Der Test muss festlegen, womit er rechnet.
+- **Nachgerechnet am 05.12.2026** mit einer unabhängigen Rechnung Streifen für Streifen
+  (200 000 Streifen, Python): alle Werte der Tabelle stimmen.
+- Bei „Hitze 55° / 150°“ ist cos θ ≈ 0,31 > 0, aber kleiner als cos θ_auf = 0,5: k = 0, also 100.
+  Das ist **nicht** der Sonderfall cos θ ≤ 0.
+- Noch ohne Prüfwert (ENTWURF Abschnitt 8): h ≤ 0, cos θ ≤ 0, beide Minima (Boden- und Tisch-Ziel
+  zugleich; p_Fleck und p_Hitze), Modus, Fahrt-Filter, Endlagen der Kalibrierung, dazu die
+  Randfälle der Fleck-Regel (Raumbreite und Raumtiefe, cos Δ < 0, Glasstreifen unterhalb der
+  Zielhöhe).

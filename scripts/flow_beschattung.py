@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-STAND = "04.12.2026"
+STAND = "05.12.2026"
 WURZEL = Path(__file__).resolve().parent.parent
 ZIEL = WURZEL / "docs" / "bilder" / "flow-beschattung.svg"
 
@@ -291,7 +291,10 @@ def zeichnen() -> str:
     pruefung = Knoten(g2x + 15, 152, "Sonne auf dem Glas?",
                       ["h > 0 und cos θ > 0", "und E ≥ 40 000 lx", "ein 10 / aus 30 min"],
                       ein=["h", "θ", "E"], aus=["nein", "ja"], symbol="if", rechts=True,
-                      status=[("ring", "nein: Ziel 100 % (offen)"), ("gruen", "Schwelle und Zeiten einstellbar")])
+                      status=[("ring", "nein: Ziel 100 % (offen)"),
+                              ("ring", "h ≤ 0 oder cos θ ≤ 0: p_Fleck = p_Hitze = 100,"),
+                              ("ring", "auch während der Verzögerung"),
+                              ("gruen", "Schwelle und Zeiten einstellbar")])
     breite2 = pruefung.b + 15 + 24
 
     # ---------------- Spalte 3: Modus, Präsenz, Dashboard ----------------
@@ -312,13 +315,14 @@ def zeichnen() -> str:
     # ---------------- Spalte 4: Regeln ----------------
     g4x = g3x + breite3 + abstand
     hitze = Knoten(g4x + 15, 205, "Hitze-Regel",
-                   ["k = (cos θ − cos 60°)", "  / (cos 20° − cos 60°)", "k auf 0 … 1 begrenzt", "p_Hitze = 100 −",
-                    "  (100 − p_unten) · k", "p_unten: p_min, leer 0 %"],
+                   ["k = (cos θ − cos θ_auf)", "  / (cos θ_zu − cos θ_auf)", "k auf 0 … 1 begrenzt",
+                    "p_Hitze = 100 −", "  (100 − p_unten) · k", "p_unten: p_min, leer 0 %"],
                    ein=["warm"], aus=["p_Hitze"], symbol="ƒ", rechts=True, farbe="#6FC26B",
-                   status=[("gruen", "Raum leer (Präsenz): bis ganz zu")])
+                   status=[("gruen", "θ_auf 60°, θ_zu 20° einstellbar"),
+                           ("gruen", "p_unten aus „Raum belegt“: leer bis ganz zu")])
     fleck = Knoten(g4x + 15, 420, "Fleck-Regel",
-                   ["nur bei Präsenz und", "Schalter an:", "Boden: Fleck bis x_max", "Tisch: ohne Sonne, 0 %",
-                    "sonst Grenze p_min", "p_Fleck = Minimum"],
+                   ["nur bei Präsenz und", "Schalter an:", "Boden: Fleck bis x_max,", "  Grenze p_min",
+                    "Tisch: kein Strahl, bis 0 %", "p_Fleck = Minimum"],
                    ein=["Modus", "Raum", "Tisch", "Schalter"], aus=["p_Fleck"], symbol="ƒ", rechts=True,
                    farbe="#6FC26B", status=[("gruen", "Tischmaße und x_max einstellbar")])
     breite4 = max(hitze.b, fleck.b) + 15 + 24
@@ -328,7 +332,9 @@ def zeichnen() -> str:
     ziel = Knoten(g5x + 15, 150, "Ziel-Position",
                   ["nein: 100 % (offen)", "kalt: p_Fleck", "warm: min(p_Fleck, p_Hitze)", "Motor: Glas-Kalibrierung"],
                   ein=["nein", "p_Hitze", "p_Fleck"], aus=["p_Ziel"], symbol="if", rechts=True,
-                  mindesthoehe=124, status=[("gruen", "Glas-Kalibrierung wie bei CA v2")])
+                  mindesthoehe=124, status=[("gruen", "Glas-Kalibrierung wie bei CA v2"),
+                                            ("ring", "100 % und 0 % bleiben Endlagen"),
+                                            ("ring", "anders als CA v2: p_min begrenzt den Glasanteil")])
     _, ziel_y = ziel.aus_punkt(0)
     weiter = Knoten(ziel.rechte_kante + 30, ziel_y - 15, "→ Ausführung", symbol="→", farbe="#BFE6B9", ein=[""])
     breite5 = weiter.rechte_kante + 16 - g5x
@@ -413,8 +419,8 @@ def zeichnen() -> str:
         (None, "Im Blueprint einstellbar (Startwerte)", True),
         (None, "Sonne: ab 40 000 lx · ein 10 min · aus 30 min", False),
         (None, "Modus: ΔT 5 / 3 K · T_außen 28 / 27 °C · T_innen 23 / 22 °C · mind. 30 min", False),
-        (None, "Hitze: θ 60° offen bis 20° p_min · Raum leer: bis 0 %", False),
-        (None, "Fleck: x_max · Schreibtisch x_S, y_S, t_S, b_S, z_S · p_min 20 %", False),
+        (None, "Hitze: θ_auf 60° · θ_zu 20° · p_min 20 % · Raum leer: bis 0 %", False),
+        (None, "Fleck: x_max · Schreibtisch x_S, y_S, t_S, b_S, z_S", False),
         (None, "Fenster: z_K, s_F, y_F, l_F, b_F · Aufsetzpunkt und Glas-Endpunkt", False),
         (None, "Fahrten: Änderung 10 % · Abstand 20 min, Tisch 5 min · 100 % und 0 % immer", False),
         (None, "Hand: Wartezeit nach Befehl 60 s · Toleranz 5 %", False),
@@ -424,7 +430,7 @@ def zeichnen() -> str:
         ("blau", "Ende der Pause: Nachtmodus nachholen, Beschattung neu bewerten,", False),
         ("blau", "verpasstes Morgen-Öffnen wird nicht nachgeholt", False),
         ("blau", "Nachtmodus: Helfer (input_boolean), an = zu (0 %)", False),
-        ("blau", "Morgen-Öffnen: Helfer (input_datetime, nur Uhrzeit)", False),
+        ("blau", "Öffnungszeit: Helfer (input_datetime, nur Uhrzeit), Morgen-Öffnen", False),
     ]
     x_info = fahren.rechte_kante + 40
     y_info = ya1 + 196
@@ -510,7 +516,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ziel", type=Path, default=ZIEL, help=f"Ausgabedatei (Standard: {ZIEL})")
     args = parser.parse_args(argv)
     args.ziel.parent.mkdir(parents=True, exist_ok=True)
-    args.ziel.write_text(zeichnen(), encoding="utf-8")
+    # newline="\n": Unter Windows schriebe write_text sonst CRLF, eingecheckt ist LF
+    # (.gitattributes), und tests/test_bilder.py vergleicht Byte für Byte.
+    args.ziel.write_text(zeichnen(), encoding="utf-8", newline="\n")
     print("geschrieben:", args.ziel)
     return 0
 

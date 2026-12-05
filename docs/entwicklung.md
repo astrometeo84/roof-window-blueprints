@@ -132,6 +132,7 @@ geprüft, ob die Tests anschlagen.
 | 3 | Anleitung: Ablageort in HA mit Repo-Ordner (`blueprints/template/dachfenster/…`) – **erst nicht erkannt** (Muster enthielt `HA_ORDNER` fest, Befund `test-manager`), Test nachgeschärft | `test_vorschlag_und_ablage_im_text_passen` |
 | 3 | Skizze rechnet mit anderem Tisch (x_S 2,1 m), SVG neu erzeugt – vom Gleichlauf **nicht erkennbar** (Befund `test-manager`), Test ergänzt | `test_skizze_zeigt_den_pruefwert_aus_dem_entwurf` |
 | 3 | zusätzliches SVG unter `docs/bilder/` ohne Skript | `test_jedes_bild_hat_ein_skript` |
+| 3 | `initial-version` fehlt in `.release-please-config.json` (per `git stash`; release-please schlug dann 1.0.0 vor) | `test_erste_version_ist_0_1_0` |
 
 ## Workflows
 

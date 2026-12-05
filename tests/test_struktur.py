@@ -240,6 +240,16 @@ def test_bump_minor_pre_major():
     assert PAKET["bump-minor-pre-major"] is True
 
 
+def test_erste_version_ist_0_1_0():
+    """Ohne Release nimmt release-please ``initial-version``, sonst 1.0.0.
+
+    Ein Manifest-Eintrag "0.0.0" zählt nicht als letztes Release (manifest.ts:
+    ``.toString() !== '0.0.0'``); dann gilt ``initialReleaseVersion()`` (base.ts), und
+    ``bump-minor-pre-major`` greift erst ab dem zweiten Release.
+    """
+    assert PAKET["initial-version"] == "0.1.0"
+
+
 def test_sichtbare_changelog_abschnitte():
     """Jeder sichtbare Abschnitt löst einen Release-PR aus.
 

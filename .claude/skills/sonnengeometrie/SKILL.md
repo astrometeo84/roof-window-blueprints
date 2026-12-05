@@ -126,7 +126,11 @@ ergeben: A_f 180 / β 8 / A_s 180 / h 82 → 1.0000000000000002; A_f 180 / β 8 
   (`isinstance(value, Number)`), **nicht** HAs `is_number`, das auch Zahlen-Texte wie „21.5“
   durchlässt (https://www.home-assistant.io/template-functions/is_number/). Dass HAs
   Vorlagen-Umgebung den Jinja-Test behält, ist gestützt (sie erbt von
-  `ImmutableSandboxedEnvironment`), aber erst mit dem Live-Test bestätigt.
+  `ImmutableSandboxedEnvironment`) und durch den Live-Test vom 05.12.2026 (HA 2026.11)
+  indirekt bestätigt: Zustand und `availability` nutzen `is number`, und der Sensor zeigt
+  einen Wert in °. Damit gibt es den Test in HA, und er ist für die Attribute von `sun.sun`
+  wahr. Dass Zahlen-Texte wie „21.5“ abgewiesen werden, zeigt der Live-Test nicht; das sichern
+  nur die Tests.
 - **`availability` falsch → HA rendert Zustand und Attribute gar nicht** (belegt im Quelltext,
   Befund `ha-experte`: `template_entity.py` setzt `availability` als „super template“ an den
   Anfang; `helpers/event.py`: „If the super template did not render to True, don't update other

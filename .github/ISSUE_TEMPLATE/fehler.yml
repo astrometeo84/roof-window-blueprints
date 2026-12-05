@@ -46,5 +46,5 @@ body:
       label: Trace oder Zustand
       description: >
         Automation: drei Punkte → Traces → Download.
-        Template-Sensor: Entwicklerwerkzeuge → Zustände, Zustand und Attribute.
+        Template-Sensor: Einstellungen → Werkzeuge → Zustände, Zustand und Attribute.
       render: text

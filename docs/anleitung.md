@@ -29,12 +29,19 @@ Oberfläche eingerichtet, sondern in `configuration.yaml` unter `template:` mit 
    Automations- und Skript-Blueprints. Ob der Import geklappt hat, zeigt erst Schritt 5.
 2. In `configuration.yaml` unter `template:` eine Instanz anlegen. `path` ist relativ zu
    `blueprints/template/`.
-3. Konfiguration prüfen: Einstellungen → Werkzeuge (früher „Entwicklerwerkzeuge“) → YAML →
-   „Konfiguration prüfen“. Die Werkzeuge sehen nur Administratoren.
-4. Neu laden: dort unter „YAML-Konfiguration neu laden“ den Punkt „Template-Entitäten“. Steht
-   er nicht in der Liste (es gab vorher keine Template-Entitäten), Home Assistant einmal neu
-   starten.
-5. Nachsehen, ob der Sensor da ist (Werkzeuge → Zustände). **Fehlt er, hat HA die Instanz
+3. Konfiguration prüfen: Einstellungen → Werkzeuge (früher „Entwicklerwerkzeuge“) → Reiter
+   YAML, Bereich „Überprüfen und neu starten“ → „Konfiguration prüfen“. Die Werkzeuge sehen nur
+   Administratoren.
+4. Neu laden: dort im Bereich „YAML-Konfiguration neu laden“ den Punkt „Template-Entitäten“.
+   Steht er nicht in der Liste (es gab vorher weder `template:` in der Konfiguration noch einen
+   Template-Helfer), Home Assistant einmal neu starten.
+
+   Ausweichweg ist „Alle YAML-Konfigurationen“. Das lädt aber alles neu, was ohne Neustart
+   geht, auch noch nicht übernommene Änderungen an anderen Automationen und Skripten; deren
+   laufende Abläufe brechen dann ab. Meldet die Prüfung irgendwo einen Fehler, lädt der Punkt
+   nichts; bei Warnungen lädt er trotzdem.
+5. Nachsehen, ob der Sensor da ist (Werkzeuge → Reiter Zustände, Feld „Entitäten filtern“).
+   **Fehlt er, hat HA die Instanz
    verworfen** – Einstellungen → System → Protokolle und die Benachrichtigungen ansehen. Ein
    unbekannter Schlüssel neben `use_blueprint`, `name` und `unique_id` führt dazu; die
    Konfigurationsprüfung meldet das nicht.
@@ -75,7 +82,7 @@ Eine neue Version kommt über denselben Weg:
 
 1. Wie in Schritt 1 mit derselben URL erneut importieren und den vorgeschlagenen Pfad
    unverändert lassen. Der Dialog meldet, dass es den Blueprint schon gibt, und **überschreibt
-   die Datei** beim Speichern (laut Quelltext; beim ersten Live-Test zu bestätigen).
+   die Datei** beim Speichern (bestätigt im Live-Test mit Home Assistant 2026.11).
 2. Konfiguration prüfen und „Template-Entitäten“ neu laden (Schritt 3 und 4 oben). Das
    Neuladen liest geänderte Blueprint-Dateien neu ein; ein Neustart ist nicht nötig.
 
@@ -86,8 +93,8 @@ die Liste sie nicht zeigt. Wurde der Pfad beim ersten Import geändert, scheiter
 Import mit „File already exists“: Der Dialog überschreibt nur, wenn die Datei unter dem
 **vorgeschlagenen** Pfad liegt.
 
-Die Menüpunkte sind nach dem Quelltext von Home Assistant beschrieben; die genaue deutsche
-Beschriftung wird beim ersten Live-Test bestätigt.
+Die Menüpunkte und ihre Beschriftungen sind im Live-Test mit Home Assistant 2026.11 (deutsche
+Oberfläche) bestätigt; ältere oder neuere Versionen können anders heißen.
 
 Steht in `configuration.yaml` schon `template: !include templates.yaml` o. Ä., gehört die
 Instanz in diese Datei (als weiterer Listeneintrag `- use_blueprint: …`).

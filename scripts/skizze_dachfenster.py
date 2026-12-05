@@ -436,7 +436,9 @@ def masse():
     def g(ym, xm):
         return wx + k2 * ym, wy + k2 * xm
 
-    rechteck(*g(0, 0), 5.2 * k2, 4.4 * k2, "#FFFFFF", "#CFD8DC", 1)
+    # Raumbreite 5,8 m: Bis dahin reichen die Beschriftungen rechts im Grundriss; rechter
+    # Rand bei x = 1179, der Rechenweg beginnt bei 1196.
+    rechteck(*g(0, 0), 5.8 * k2, 4.4 * k2, "#FFFFFF", "#CFD8DC", 1)
     x_unten, x_oben = auf_hoehe(sf, zs), xs
     flaeche([g(yf, x_unten), g(yf + bf, x_unten), g(yf + bf, x_oben), g(yf, x_oben)], "#FFF176", 0.6)
     d = radians(30)
@@ -454,7 +456,7 @@ def masse():
              g(yf, (sf + lf) * cb)], "#FB8C00", 0.55)
     rechteck(*g(ys, xs), bs * k2, ts * k2, "#D7CCC8", "#8D6E63", 1.4, 2)
     text(*g(ys + bs / 2, xs + ts / 2), "Schreibtisch", 11.5, True, "#5D4037", "middle")
-    linie([g(0, 0), g(5.2, 0)], TUERKIS, 4)
+    linie([g(0, 0), g(5.8, 0)], TUERKIS, 4)
     linie([g(0, 0), g(0, 4.4)], "#546E7A", 3)
     text(*g(2.1, -0.75), "Kniestock = Bezug, y entlang", 11.5, True, TUERKIS_TEXT)
     text(*g(0.12, 4.2), "Seitenwand links", 11.5, False, "#546E7A")

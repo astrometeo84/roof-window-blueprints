@@ -6,20 +6,26 @@ Home-Assistant-Blueprints rund um ein Dachfenster (roof window, skylight) mit So
   ausgerichtete und geneigte Fläche.
 - **Fläche – Helligkeit aus PV** (Template-Blueprint): Einstrahlung und Helligkeit auf der Dachfläche,
   geschätzt aus der Leistung einer PV-Anlage in derselben Ebene.
-- **Beschattung** (Automations-Blueprint): Rollladen bei Sonne, Helligkeit und Wärme auf
-  Beschattungsposition, mit wenigen Fahrten pro Tag.
+- **Beschattung** (Automations-Blueprint): Der Rollladen folgt der Sonne. Bei Anwesenheit hält er
+  direkte Sonne vom Schreibtisch fern und begrenzt den Sonnenfleck am Boden, bei Wärme schützt er
+  vor Hitze.
 - **Dachfenster offen – Warnung** (Automations-Blueprint): Meldung bei Regen, beim Weggehen, am Abend
   und bei Wetterwarnungen, solange das Fenster offen ist.
 
-> **Stand:** im Aufbau. Noch ist kein Blueprint veröffentlicht; die Liste oben beschreibt das Ziel
-> (`docs/ENTWURF.md`).
+> **Stand:** im Aufbau. Fertig ist „Fläche – Sonneneinfall“; die übrigen Punkte der Liste
+> beschreiben das Ziel (`docs/ENTWURF.md`). Noch ist kein Release veröffentlicht.
+
+![Skizze: Ausrichtung, Neigung, Einfallswinkel, Helligkeit aus der PV und Maße des Raums](docs/bilder/dachfenster-geometrie.svg)
 
 ## Installation
 
-_Folgt mit dem ersten Blueprint._ Jede Blueprint-Datei hängt am jeweiligen
-[GitHub-Release](../../releases). Automations-Blueprints lassen sich über die Oberfläche importieren;
-Template-Blueprints werden in `configuration.yaml` unter `template:` mit `use_blueprint:`
-eingebunden (Anleitung in `docs/anleitung.md`).
+Template-Blueprints (Fläche – Sonneneinfall) kommen über „Blueprint importieren“ mit der
+GitHub-URL der Datei auf `main` nach Home Assistant; den vorgeschlagenen Pfad
+`astrometeo84/<datei>` übernehmen. Eingebunden werden sie in `configuration.yaml` unter
+`template:` mit `use_blueprint:`. Ablauf, Aktualisieren (erneut importieren) und Beispiele in
+[`docs/anleitung.md`](docs/anleitung.md). Normaler Weg ist der Import von `main`; am
+[GitHub-Release](../../releases) hängen die Blueprint-Dateien zusätzlich, unverändert mit
+Kommentaren und Versionszeile, für einen festen Stand. Automations-Blueprints folgen.
 
 ## Voraussetzungen
 

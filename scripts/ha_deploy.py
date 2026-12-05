@@ -14,14 +14,23 @@ Domain; geänderte Blueprint-Dateien werden also ohne Neustart neu eingelesen
 
 Achtung: Die Konfigurationsprüfung meldet Fehler in Template-Blueprints NICHT
 als Fehler. Ein falscher Pfad oder eine fehlende Pflichteingabe kommt nur als
-Warnung (das Skript zeigt sie an); passen die Eingaben nicht zum Schema,
-verwirft HA den Abschnitt still und schreibt nur ins Protokoll bzw. eine
-Benachrichtigung. Nach dem Neuladen deshalb immer Protokoll und
-Benachrichtigungen ansehen.
+Warnung. Neu laden ändert dann nichts (der alte Stand bleibt), aber der
+nächste Neustart legt alle Template-Entitäten aus YAML lahm. Das Skript
+behandelt Warnungen deshalb wie Fehler: Es zeigt sie, lädt NICHTS neu und
+endet mit 1 (bewusst trotzdem: --trotz-warnungen). Ein unbekannter Schlüssel
+auf Ebene der Instanz (neben use_blueprint, name, unique_id) kommt dagegen
+gar nicht als Warnung: HA verwirft nur diese Instanz und schreibt ins
+Protokoll bzw. eine Benachrichtigung. Nach dem Neuladen deshalb immer
+Protokoll und Benachrichtigungen ansehen.
 
 Aufruf:
-    uv run scripts/ha_deploy.py            # kopieren, prüfen, neu laden
-    uv run scripts/ha_deploy.py --trocken  # nur anzeigen, was passieren würde
+    uv run scripts/ha_deploy.py                    # kopieren, prüfen, neu laden
+    uv run scripts/ha_deploy.py --trocken          # nur anzeigen, was passieren würde
+    uv run scripts/ha_deploy.py --trotz-warnungen  # auch bei Warnungen neu laden
+
+Die Dateien sind bei einem Abbruch schon kopiert; aktiv werden sie erst beim
+nächsten Neuladen oder Neustart. Deshalb den Fehler beheben und erneut
+deployen, nicht HA neu starten.
 
 Einstellungen kommen aus Umgebungsvariablen oder aus der Datei ``.ha.env``
 im Wurzelverzeichnis (steht in .gitignore, der Token gehört nicht ins Repo):
@@ -32,13 +41,20 @@ im Wurzelverzeichnis (steht in .gitignore, der Token gehört nicht ins Repo):
                          /Volumes/config/blueprints
                        oder ein scp-Ziel über das SSH-Add-on:
                          root@homeassistant.local:/config/blueprints/
-                       Darunter landen die Dateien mit demselben relativen Pfad
-                       wie im Repo, z. B. automation/dachfenster/….
+                       Darunter landen die Dateien dort, wo "Blueprint
+                       importieren" sie mit dem vorgeschlagenen Pfad ablegt:
+                       <art>/astrometeo84/<datei>, z. B.
+                       template/astrometeo84/flaeche_sonneneinfall.yaml
+                       (im Repo: blueprints/template/dachfenster/…).
     HA_URL             optional, z. B. http://homeassistant.local:8123
     HA_TOKEN           optional, langlebiger Zugriffstoken (Profil → Sicherheit)
 
-Ohne HA_URL und HA_TOKEN wird nur kopiert. Dann in Home Assistant unter
-Entwicklerwerkzeuge → YAML Automationen und Template-Entitäten von Hand neu laden.
+Ohne HA_URL und HA_TOKEN wird nur kopiert. Dann in Home Assistant von Hand:
+Einstellungen → Werkzeuge → Reiter YAML (/config/tools/yaml), erst „Konfiguration
+prüfen“, dann im Bereich „YAML-Konfiguration neu laden“ → „Automationen“ und
+„Template-Entitäten“. Ausweichweg „Alle YAML-Konfigurationen“ lädt mehr als
+dieses Skript (alles mit einem Reload-Dienst, auch noch nicht übernommene
+Änderungen an anderen Automationen) und hält bei Warnungen nicht an.
 
 Das Skript gibt weder Token noch Adresse aus (Skill security-secrets).
 """
@@ -62,6 +78,13 @@ ENV_DATEI = WURZEL / ".ha.env"
 
 # benutzer@host:pfad – aber kein Windows-Laufwerk wie C:\...
 SCP_MUSTER = re.compile(r"^[^\\/:@\s]+@[^\\/:\s]+:")
+
+# Ordner in HA unter blueprints/<art>/: So schlägt "Blueprint importieren" den Pfad
+# vor (<Besitzer aus der GitHub-URL>/<Dateiname>, importer.py), und so steht er in
+# der Anleitung. Wer importiert und später dieses Skript nimmt, überschreibt damit
+# dieselbe Datei statt eine zweite anzulegen. Der Ordner im Repo (dachfenster/)
+# spielt in HA keine Rolle; die Dateinamen sind eindeutig (test_struktur.py).
+HA_ORDNER = "astrometeo84"
 
 # Reihenfolge ist Absicht: erst prüfen, dann neu laden.
 NEU_LADEN = (
@@ -104,8 +127,13 @@ def blueprint_dateien(quelle: Path | None = None) -> list[Path]:
     return sorted(p.relative_to(quelle) for p in quelle.glob("**/*.yaml"))
 
 
+def ha_pfad(relativ: Path) -> PurePosixPath:
+    """Pfad in HA unter blueprints/: automation/dachfenster/x.yaml → automation/astrometeo84/x.yaml."""
+    return PurePosixPath(relativ.parts[0], HA_ORDNER, relativ.name)
+
+
 def kopieren(ziel: str, trocken: bool, quelle: Path | None = None) -> int:
-    """Kopiert jede Datei an denselben relativen Pfad unter ``ziel``; liefert die Anzahl."""
+    """Kopiert jede Datei an ihren Pfad in HA (``ha_pfad``) unter ``ziel``; liefert die Anzahl."""
     quelle = QUELLE if quelle is None else quelle
     dateien = blueprint_dateien(quelle)
     if not dateien:
@@ -113,10 +141,11 @@ def kopieren(ziel: str, trocken: bool, quelle: Path | None = None) -> int:
         return 0
     scp = ist_scp_ziel(ziel)
     for relativ in dateien:
+        in_ha = ha_pfad(relativ)
         if scp:
             # scp braucht "/" auch dann, wenn das Skript unter Windows läuft.
-            entfernt = ziel.rstrip("/") + "/" + str(PurePosixPath(*relativ.parts))
-            print("scp  ->", relativ)
+            entfernt = ziel.rstrip("/") + "/" + str(in_ha)
+            print("scp  ->", in_ha)
             if not trocken:
                 try:
                     subprocess.run(["scp", "-q", str(quelle / relativ), entfernt], check=True)
@@ -124,14 +153,14 @@ def kopieren(ziel: str, trocken: bool, quelle: Path | None = None) -> int:
                     # Eigene Meldung statt Traceback: Der Traceback zeigte die
                     # Befehlszeile samt Adresse. scp legt fehlende Ordner nicht an.
                     raise SystemExit(
-                        f"scp fehlgeschlagen (Rückgabe {fehler.returncode}) bei {relativ}.\n"
-                        f"Gibt es den Ordner {PurePosixPath(*relativ.parent.parts)}/ unter "
+                        f"scp fehlgeschlagen (Rückgabe {fehler.returncode}) bei {in_ha}.\n"
+                        f"Gibt es den Ordner {in_ha.parent}/ unter "
                         "HA_BLUEPRINT_ZIEL? Einmalig anlegen, z. B. im Terminal des SSH-Add-ons "
                         "mit mkdir -p."
                     ) from None
             continue
-        datei = Path(ziel) / relativ
-        print("copy ->", relativ)
+        datei = Path(ziel) / in_ha
+        print("copy ->", in_ha)
         if trocken:
             continue
         if not Path(ziel).is_dir():
@@ -154,7 +183,8 @@ def ha_aufruf(url: str, token: str, pfad: str) -> object:
     return json.loads(text)
 
 
-def pruefen_und_neu_laden(url: str, token: str, trocken: bool, aufruf=ha_aufruf) -> int:
+def pruefen_und_neu_laden(url: str, token: str, trocken: bool, aufruf=ha_aufruf,
+                          trotz_warnungen: bool = False) -> int:
     print("prüfe Konfiguration, lade Automationen und Template-Entitäten neu")
     if trocken:
         return 0
@@ -165,11 +195,19 @@ def pruefen_und_neu_laden(url: str, token: str, trocken: bool, aufruf=ha_aufruf)
             print("Home Assistant meldet Fehler, NICHTS neu geladen:")
             print(ergebnis.get("errors") if isinstance(ergebnis, dict) else ergebnis)
             return 1
-        # Warnungen ausgeben: Genau hier meldet HA einen falschen use_blueprint-Pfad
-        # oder eine fehlende Pflichteingabe eines Template-Blueprints – als Warnung,
-        # nicht als Fehler (Skill sonnengeometrie, Abschnitt 5).
+        # Warnungen zählen wie Fehler: Genau hier meldet HA einen falschen
+        # use_blueprint-Pfad oder eine fehlende Pflichteingabe eines
+        # Template-Blueprints – als Warnung, nicht als Fehler. Neu laden änderte
+        # dann nichts (alter Stand bleibt), aber der nächste Neustart legt ALLE
+        # Template-Entitäten aus YAML lahm (Skill sonnengeometrie, Abschnitt 5).
+        # Bewusst trotzdem: --trotz-warnungen.
         if ergebnis.get("warnings"):
-            print("Home Assistant meldet Warnungen (trotzdem neu geladen):")
+            if not trotz_warnungen:
+                print("Home Assistant meldet Warnungen, NICHTS neu geladen:")
+                print(ergebnis["warnings"])
+                print("Erst beheben. Bewusst trotzdem neu laden: --trotz-warnungen")
+                return 1
+            print("Home Assistant meldet Warnungen (--trotz-warnungen: trotzdem neu geladen):")
             print(ergebnis["warnings"])
         for pfad in NEU_LADEN:
             aufruf(url, token, pfad)
@@ -192,6 +230,8 @@ def pruefen_und_neu_laden(url: str, token: str, trocken: bool, aufruf=ha_aufruf)
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--trocken", action="store_true", help="nichts ändern, nur anzeigen")
+    parser.add_argument("--trotz-warnungen", action="store_true",
+                        help="auch bei Warnungen der Konfigurationsprüfung neu laden")
     args = parser.parse_args(argv)
 
     cfg = einstellungen()
@@ -204,7 +244,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if cfg.get("HA_URL") and cfg.get("HA_TOKEN"):
-        return pruefen_und_neu_laden(cfg["HA_URL"], cfg["HA_TOKEN"], args.trocken)
+        return pruefen_und_neu_laden(cfg["HA_URL"], cfg["HA_TOKEN"], args.trocken,
+                                     trotz_warnungen=args.trotz_warnungen)
     print("Kein HA_URL/HA_TOKEN: Automationen und Template-Entitäten von Hand neu laden.")
     return 0
 

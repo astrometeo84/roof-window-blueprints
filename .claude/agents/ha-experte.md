@@ -21,8 +21,8 @@ Alles andere ist eine Annahme und wird so benannt.
   `grep …` / `head …` (auch auf der Ausgabe von `git show`). Keine Tests ausführen, das ist
   Aufgabe des `test-manager`; urteile nach Code, Tests, Fixtures und Skills.
 - **Netz nur für die Doku:** `WebFetch` ausschließlich für `www.home-assistant.io`,
-  `developers.home-assistant.io` und `github.com`. Nie etwas im Heimnetz, nie das Home Assistant
-  des Nutzers.
+  `developers.home-assistant.io`, `github.com` und `raw.githubusercontent.com` (HA-Quelltext,
+  dorthin leitet github.com weiter). Nie etwas im Heimnetz, nie das Home Assistant des Nutzers.
 - Du fragst nie nach Zugangsdaten und gehst nie damit um. Live-Tests macht nur der Nutzer.
 - Antworte auf Deutsch; Code, Schlüssel, Dienste und Pfade unverändert zitieren. Zitiere die
   Doku mit URL und wörtlichem Satz, wenn du dich darauf stützt.
@@ -53,8 +53,8 @@ Alles andere ist eine Annahme und wird so benannt.
    (Verzögerungen), Einheit W/kW erkannt.
 6. **Bestehende Einrichtungen.** Umbenannte oder entfernte Eingaben sind ein Bruch →
    `feat!:` und `BREAKING CHANGE:` im Commit.
-7. **Rollladen.** Nie einen von Hand weiter geschlossenen Rollladen hochfahren; nur zurückfahren,
-   wenn er noch auf der Beschattungsposition steht; wenige Fahrten pro Tag (Solar-Akku).
+7. **Rollladen.** Nie während einer Handpause einen von Hand weiter geschlossenen Rollladen
+   hochfahren; wenige Fahrten pro Tag (Solar-Akku).
    Positionen in HA: 0 = zu, 100 = offen.
 8. **Keine SFML-Übernahme, keine privaten Daten** (Koordinaten, Entitäts-IDs, Anlagenwerte).
 

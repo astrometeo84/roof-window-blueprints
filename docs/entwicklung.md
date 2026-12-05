@@ -38,6 +38,23 @@ _Helligkeit aus PV (4.2) folgt in Etappe 4._
 - `tests/test_vorlagen.py`: je Blueprint eine Klasse, die Zustand, Attribute und
   `availability` aus der Blueprint-Datei rendert.
 - `tests/test_deploy.py`: `scripts/ha_deploy.py` ohne Netz.
+- `tests/test_bilder.py`: Jedes Zeichenskript läuft mit `--ziel` in eine temporäre Datei; das
+  Ergebnis muss Byte für Byte der eingecheckten SVG unter `docs/bilder/` entsprechen. Die
+  Meldung nennt den Befehl zum Neuerzeugen. Die Skripte schreiben ausdrücklich LF, sonst bräche
+  der Vergleich unter Windows (nur dort prüfbar, nicht im Container: `uv run pytest
+  tests/test_bilder.py` mit und ohne `newline="\n"`). Dazu: Jedes SVG unter `docs/bilder/` hat
+  ein Skript, und die Skizze zeigt den Prüfwert 66,5 aus ENTWURF 4.3 (der Gleichlauf allein
+  beweist nicht, dass das Skript richtig rechnet).
+- `tests/test_anleitung.py`: `docs/anleitung.md` gegen das Repo – Import-URL zeigt auf einen
+  vorhandenen Blueprint und ist dessen `source_url`; `use_blueprint: path:` (in den Beispielen
+  und im Fließtext), vorgeschlagener Pfad und Ablageort passen zu `HA_ORDNER` in
+  `scripts/ha_deploy.py` und zum Besitzer in `source_url`.
+- **Beschattung (Etappe 7), Pflichtliste:** Die Eigenheiten im Skill `sonnengeometrie`
+  Abschnitt 6 haben noch keine Tests, weil es den Blueprint noch nicht gibt. Mit ihm kommen
+  Tests für: h ≤ 0 oder cos θ ≤ 0 (auch während der Verzögerung), ohne Treffer 100,
+  Glas-Unterkante trifft (0 bzw. p_min), unterster Treffer, Vorzeichen von y_T, Hitze 55°/150°
+  ist nicht der Sonderfall, p_min begrenzt vor der Kalibrierung, 63,9 gegen 63,8, dazu alle
+  Prüfwerte aus ENTWURF 4.3.
 - Die CI lässt zusätzlich echtes Home Assistant die Konfiguration prüfen, mit
   `--fail-on-warnings`. Grenze: Schemafehler einer Template-Instanz (z. B. unbekannter
   Schlüssel) verwirft HA, die CI bleibt grün, nur eine Meldung im Log – belegt (Gegenprobe
@@ -103,6 +120,18 @@ geprüft, ob die Tests anschlagen.
 | 3 | CI, PR #3: falscher `path` in der Fixture (Commit + Revert) – HA-Job rot (Exit-Code 1) | `test_fixture_template_instanzen_passen_zum_blueprint` und HA-Job |
 | 3 | CI, PR #3: unbekannter Schlüssel in einer Instanz (Commit + Revert) – **vom HA-Job nicht erkannt** (wie erwartet; nur Log-Meldung) | nur `test_fixture_template_instanzen_passen_zum_blueprint` |
 | 3 | `ha_deploy.py`: Ziel wieder wie der Repo-Ordner (`HA_ORDNER = "dachfenster"` statt des Pfads, den der Import vorschlägt; in einer Wegwerf-Kopie) | `test_kopiert_beide_arten_an_den_pfad_des_imports`, `test_ordner_in_ha_ist_der_besitzer_aus_source_url`, `test_trocken_kopiert_nichts`, `test_scp_ruft_je_datei_scp_mit_schraegstrich`, `test_scp_fehler_ohne_adresse_und_mit_hinweis` |
+| 3 | `dachfenster-geometrie.svg` um ein Zeichen geändert (`</svg >`; in einer Wegwerf-Kopie) | `test_bild_entspricht_dem_skript[skizze_dachfenster.py]`, Meldung nennt `uv run python scripts/skizze_dachfenster.py` |
+| 3 | `flow-beschattung.svg` um ein Zeichen geändert (`Entscheidungsbaun`; in einer Wegwerf-Kopie) | `test_bild_entspricht_dem_skript[flow_beschattung.py]`, Meldung nennt `uv run python scripts/flow_beschattung.py` |
+| 3 | Anleitung: Import-URL auf eine Datei, die es nicht gibt (in einer Wegwerf-Kopie, ebenso die folgenden) | `test_import_urls_zeigen_auf_vorhandene_blueprints` |
+| 3 | Anleitung: `use_blueprint: path: dachfenster/…` (Repo-Ordner statt Besitzer) | `test_use_blueprint_pfad_passt_zu_import_und_ha_deploy` |
+| 3 | Anleitung: `use_blueprint: path:` mit falschem Dateinamen | `test_use_blueprint_pfad_passt_zu_import_und_ha_deploy` |
+| 3 | Anleitung: vorgeschlagener Pfad im Fließtext falsch (`astrometeo84/sonneneinfall`) | `test_vorschlag_und_ablage_im_text_passen` |
+| 3 | `HA_ORDNER = "dachfenster"` (Anleitung unverändert) | `test_besitzer_der_import_url_ist_ha_ordner`, `test_use_blueprint_pfad_passt_zu_import_und_ha_deploy`, `test_vorschlag_und_ablage_im_text_passen` |
+| 3 | Besitzer in `source_url` des Blueprints geändert (Anleitung unverändert) | `test_import_urls_zeigen_auf_vorhandene_blueprints`, `test_use_blueprint_pfad_passt_zu_import_und_ha_deploy`, `test_ordner_in_ha_ist_der_besitzer_aus_source_url`, `test_kopfdaten` |
+| 3 | Anleitung: `path:` im Fließtext falsch (`astrometeo84/falsch.yaml`) – **erst nicht erkannt** (nur YAML-Blöcke geprüft, Befund `test-manager`), Test nachgeschärft | `test_use_blueprint_pfad_passt_zu_import_und_ha_deploy` |
+| 3 | Anleitung: Ablageort in HA mit Repo-Ordner (`blueprints/template/dachfenster/…`) – **erst nicht erkannt** (Muster enthielt `HA_ORDNER` fest, Befund `test-manager`), Test nachgeschärft | `test_vorschlag_und_ablage_im_text_passen` |
+| 3 | Skizze rechnet mit anderem Tisch (x_S 2,1 m), SVG neu erzeugt – vom Gleichlauf **nicht erkennbar** (Befund `test-manager`), Test ergänzt | `test_skizze_zeigt_den_pruefwert_aus_dem_entwurf` |
+| 3 | zusätzliches SVG unter `docs/bilder/` ohne Skript | `test_jedes_bild_hat_ein_skript` |
 
 ## Workflows
 

@@ -421,6 +421,8 @@ docs/
   anleitung.md                   # Checkliste in Teilen, use_blueprint-Beispiele, Gut zu wissen, Fehlersuche
   entwicklung.md                 # Physik, Testaufbau, „Taugen die Tests etwas?“, Workflows, Versionen
   LIVE_TESTS.md                  # optionale Live-Prüfung gegen das echte HA (7.5)
+  tipps-velux-kig300.md          # Erfahrungen mit KIG 300 und HomeKit Controller
+  rollladen-fahrzeit-messen.yaml # HA-Skript: Fahrzeit und gemeldete Position messen
   bilder/                        # SVG-Bilder, erzeugt von den Skripten skizze_… und flow_…
 scripts/
   check_version.py               # Version im Kopf jedes Blueprints gegen den Tag prüfen

@@ -52,7 +52,8 @@ dieses Repos eignet.
 Immer bei **geschlossenem Fenster** testen – laut VELUX darf der Rollladen nur
 dann bedient werden.
 
-Aktion in *Entwicklerwerkzeuge → Aktionen* (YAML-Modus, `target` nicht vergessen):
+Aktion in *Einstellungen → Werkzeuge (früher „Entwicklerwerkzeuge“) → Aktionen*
+(YAML-Modus, `target` nicht vergessen):
 
 ```yaml
 action: cover.set_cover_position
@@ -95,7 +96,7 @@ abwarten.
 
 ### Template zum Messen
 
-In *Entwicklerwerkzeuge → Template*:
+In *Einstellungen → Werkzeuge → Template*:
 
 ```jinja
 Zustand: {{ states('cover.DEIN_ROLLLADEN') }}
@@ -110,6 +111,49 @@ Jetzt: {{ now().strftime('%H:%M:%S') }}
 - `now()` wird nicht sekundengenau neu berechnet. Zum Aktualisieren im Editor
   ein Zeichen eintippen und wieder löschen, oder die Handyuhr als Referenz
   nehmen.
+
+### Fahrzeit per Skript messen
+
+Genauer als mit der Uhr misst das Skript
+[`rollladen-fahrzeit-messen.yaml`](rollladen-fahrzeit-messen.yaml): Es fährt den
+Rollladen auf eine Zielposition und meldet als Benachrichtigung, nach wie vielen
+Sekunden ab dem Befehl Home Assistant die neue Position bekommt und ob sie 60 s
+später noch stimmt. So lässt sich auch prüfen, ob nach einer Teilfahrt genau die
+befohlene Position gemeldet wird.
+
+Nur bei **geschlossenem Fenster** ausführen (VELUX, siehe Funktionstest).
+
+1. **Anlegen:** in Home Assistant ein neues Skript erstellen, in den
+   YAML-Modus wechseln, den Inhalt der Datei einfügen und speichern.
+2. **Ausführen:** über *Einstellungen → Werkzeuge → Aktionen* (das Skript
+   „Rollladen Fahrzeit messen“ als Aktion wählen) oder über den Dialog des
+   Skripts. Rollladen und Zielposition wählen.
+3. **Reihenfolge:** zuerst auf **0 %** als Ausgangslage, dann **100 %**,
+   **64 %**, **20 %**. Jede Fahrt dauert mit der Wartezeit gut eine Minute; das
+   Ergebnis erscheint unter den Benachrichtigungen.
+
+Gut zu wissen:
+
+- Beim Speichern über die Oberfläche verwirft Home Assistant die Kommentare am
+  Anfang der Datei. Das Skript funktioniert trotzdem.
+- Ist der Rollladen nicht erreichbar (in HA „nicht verfügbar“), wartet das
+  Skript 3 min und dann die übliche Minute; nach gut 4 min meldet es „Nach
+  3 min keine neue Position gemeldet“.
+- Steht der Rollladen schon auf der Zielposition, fährt er nicht; die
+  Benachrichtigung sagt das.
+
+Beispielergebnis ohne Internet (KIG 300, SSL, Zeit vom Befehl bis zur
+Positionsmeldung in HA):
+
+| Fahrt | Zeit bis Meldung in HA |
+|---|---|
+| 64 % → 0 % (Ausgangslage) | 24,1 s |
+| 0 % → 100 % | 37,6 s |
+| 100 % → 64 % | 15,7 s |
+| 64 % → 20 % | 17,8 s |
+
+Gemeldet wurde genau die befohlene Position, auch nach den Teilfahrten auf 64 %
+und 20 %; 60 s später war sie unverändert.
 
 ## Betrieb ohne Internet
 

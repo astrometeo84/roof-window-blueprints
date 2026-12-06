@@ -1,0 +1,61 @@
+# Fahrzeit eines Rollladens messen
+# Fährt den gewählten Rollladen auf eine Zielposition und meldet, nach wie vielen
+# Sekunden Home Assistant die neue Position bekommt und ob sie 60 s später noch stimmt.
+# Nur bei geschlossenem Fenster ausführen.
+alias: Rollladen Fahrzeit messen
+description: >-
+  Fährt einen Rollladen auf eine Zielposition und meldet als Benachrichtigung,
+  nach wie vielen Sekunden Home Assistant die neue Position bekommt.
+mode: single
+fields:
+  rollladen:
+    name: Rollladen
+    required: true
+    selector:
+      entity:
+        filter:
+          domain: cover
+  ziel:
+    name: Zielposition
+    description: 0 = zu, 100 = offen
+    required: true
+    selector:
+      number:
+        min: 0
+        max: 100
+        unit_of_measurement: "%"
+sequence:
+  - variables:
+      zielpos: "{{ ziel | default(100) | int }}"
+      start_pos: "{{ state_attr(rollladen, 'current_position') | int(-1) }}"
+      start_ts: "{{ now().timestamp() }}"
+  - if:
+      - "{{ start_pos == zielpos }}"
+    then:
+      - action: persistent_notification.create
+        data:
+          title: Fahrzeit Rollladen
+          message: "Steht schon auf {{ zielpos }} %, keine Fahrt."
+      - stop: Schon am Ziel
+  - action: cover.set_cover_position
+    target:
+      entity_id: "{{ rollladen }}"
+    data:
+      position: "{{ zielpos }}"
+  - wait_template: >-
+      {{ (state_attr(rollladen, 'current_position') | int(-1)) != start_pos
+         and states(rollladen) not in ['opening', 'closing'] }}
+    timeout: "00:03:00"
+  - variables:
+      fertig: "{{ wait.completed }}"
+      dauer: "{{ (now().timestamp() - start_ts) | round(1) }}"
+      end_pos: "{{ state_attr(rollladen, 'current_position') }}"
+  - delay: "00:01:00"
+  - action: persistent_notification.create
+    data:
+      title: Fahrzeit Rollladen
+      message: >-
+        {{ start_pos }} % → {{ zielpos }} %:
+        {% if fertig %}Position nach {{ dauer }} s gemeldet ({{ end_pos }} %),
+        60 s später {{ state_attr(rollladen, 'current_position') }} %.
+        {% else %}Nach 3 min keine neue Position gemeldet.{% endif %}

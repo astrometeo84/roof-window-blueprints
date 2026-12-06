@@ -49,6 +49,14 @@ _Helligkeit aus PV (4.2) folgt in Etappe 4._
   vorhandenen Blueprint und ist dessen `source_url`; `use_blueprint: path:` (in den Beispielen
   und im Fließtext), vorgeschlagener Pfad und Ablageort passen zu `HA_ORDNER` in
   `scripts/ha_deploy.py` und zum Besitzer in `source_url`.
+- `tests/test_tipps_kig300.py`: `docs/tipps-velux-kig300.md` verlinkt das Skript
+  `docs/rollladen-fahrzeit-messen.yaml`, jeder YAML-Link (ohne Anker/Titel) zeigt auf eine
+  vorhandene Datei; das Skript ist YAML mit `fields` und `sequence`, jedes Feld wird in der
+  Sequenz benutzt (sonst führe ein umbenanntes `ziel` über `default(100)` still ganz auf), die
+  Fahrt geht an das Feld mit dem cover-Selektor; keine konkrete Entitäts-ID (`domain: cover` im
+  Selektor und Namen hinter `action:` zählen nicht, `action: script.<name>` schon) und keine
+  `device_id`/`area_id`. Die Domänen stehen in einer festen Liste. `TestErkennung` prüft die
+  Erkennung selbst. Ob HA das Skript ausführt, zeigt nur der Test am Gerät.
 - **Beschattung (Etappe 7), Pflichtliste:** Die Eigenheiten im Skill `sonnengeometrie`
   Abschnitt 6 haben noch keine Tests, weil es den Blueprint noch nicht gibt. Mit ihm kommen
   Tests für: h ≤ 0 oder cos θ ≤ 0 (auch während der Verzögerung), ohne Treffer 100,
@@ -133,6 +141,17 @@ geprüft, ob die Tests anschlagen.
 | 3 | Skizze rechnet mit anderem Tisch (x_S 2,1 m), SVG neu erzeugt – vom Gleichlauf **nicht erkennbar** (Befund `test-manager`), Test ergänzt | `test_skizze_zeigt_den_pruefwert_aus_dem_entwurf` |
 | 3 | zusätzliches SVG unter `docs/bilder/` ohne Skript | `test_jedes_bild_hat_ein_skript` |
 | 3 | `initial-version` fehlt in `.release-please-config.json` (per `git stash`; release-please schlug dann 1.0.0 vor) | `test_erste_version_ist_0_1_0` |
+| Doku | Tipps KIG 300: Link auf das Skript zeigt auf eine fehlende Datei bzw. ist entfernt (in einer Wegwerf-Kopie, ebenso die folgenden) | `test_yaml_links_der_tipps_zeigen_auf_vorhandene_dateien` |
+| Doku | Fahrzeit-Skript: `sequence` bzw. `fields` umbenannt, Datei kein gültiges YAML | `test_skript_ist_yaml_mit_fields_und_sequence` (und die beiden folgenden) |
+| Doku | Fahrzeit-Skript: Feld `ziel` umbenannt, Vorlage nutzt weiter `ziel` – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt; ebenso zusätzliches Feld ohne Verwendung | `test_jedes_feld_wird_in_der_sequenz_benutzt` |
+| Doku | Fahrzeit-Skript: Fahrt an `{{ [rollladen] }}` statt an das Feld bzw. an `cover.dachfenster` | `test_rollladen_feld_ist_ziel_der_fahrt` |
+| Doku | Fahrzeit-Skript: Entitäts-Selektor wieder in der Kurzform `entity: domain: cover` statt `filter: domain: cover` | `test_rollladen_feld_ist_ziel_der_fahrt` |
+| Doku | Fahrzeit-Skript: `device_id` im `target` | `test_skript_ohne_konkrete_entitaets_id` |
+| Doku | Erkennung nimmt `action: script.<name>` aus – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `TestErkennung::test_skript_als_aktion_bleibt_entitaets_id` |
+| Doku | Fahrzeit-Skript: `entity_id: cover.dachfenster` im `target` bzw. `state_attr('cover.dachfenster', …)` in einer Vorlage | `test_skript_ohne_konkrete_entitaets_id` |
+| Doku | Erkennung nimmt Aktionen nicht aus (`cover.set_cover_position` gilt als Entität) | `test_skript_ohne_konkrete_entitaets_id`, `TestErkennung::test_selektor_und_aktion_sind_keine_entitaets_id` |
+| Doku | Erkennung zählt jedes bloße `cover` (`domain: cover` schlägt an) | `test_skript_ohne_konkrete_entitaets_id`, `TestErkennung::test_selektor_und_aktion_sind_keine_entitaets_id`, `TestErkennung::test_entitaets_id_wird_gefunden` |
+| Doku | Erkennung findet gar nichts | `TestErkennung::test_entitaets_id_wird_gefunden` |
 
 ## Workflows
 

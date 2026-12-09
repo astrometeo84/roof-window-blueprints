@@ -1,4 +1,4 @@
-# Version: 0.0.0 # x-release-please-version
+# Version: 0.1.0 # x-release-please-version
 #
 # Die Zeile darüber pflegt release-please automatisch. Die Markierung
 # "x-release-please-version" nicht entfernen; scripts/check_version.py

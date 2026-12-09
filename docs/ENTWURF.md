@@ -1,6 +1,6 @@
 # ENTWURF – roof-window-blueprints
 
-Stand: 04.12.2026 · Status: verbindliche Spezifikation, Änderungen nur per PR
+Stand: 09.12.2026 · Status: verbindliche Spezifikation, Änderungen nur per PR
 
 Vorbilder: [`wled-matrix-display`](https://github.com/astrometeo84/wled-matrix-display) für Aufbau,
 Tests und den automatischen Release-Workflow; [`aiocontrome`](https://github.com/astrometeo84/aiocontrome)
@@ -42,6 +42,10 @@ Gemeint sind Anlagenwerte wie Maße und Kalibrierung, nicht Messwerte zum Verhal
   - Nach einem WLAN-Neustart war das Gateway einmal offline und brauchte einen Neustart.
 - Fensterkontakt: Shelly BLU Door/Window Mini ZB (SBDW-203C) über Zigbee2MQTT, `binary_sensor`,
   `on` = offen.
+  - Derselbe Kontakt sendet zusätzlich über Bluetooth (BTHome) an eine zweite HA-Instanz. Die gibt
+    die Drehung (Winkel in Grad) per MQTT weiter. Zigbee und Bluetooth laufen gleichzeitig.
+  - Gemessene Drehung: geschlossen 0,0°, kleiner Spalt 4,4°, weit offen 23,5°.
+  - Die Drehung kam 0,0 bis 0,2 s vor dem Zigbee-Kontakt an.
 - PV-Anlage auf derselben Dachfläche wie das Fenster. Ausrichtung, Neigung und kWp sind in
   Solar Forecast ML (SFML) hinterlegt. SFML zählt den Azimut wie HA.
 - Raumtemperatursensor, Wetter über Met.no, amtliche Warnungen über DWD-Warnwetter.
@@ -377,6 +381,13 @@ Grundlage ist die bestehende Automation in Anhang A. Daraus einen Blueprint mach
 **Eingaben**
 
 - Fensterkontakt (`binary_sensor`, `on` = offen)
+- Winkelsensor (`sensor`, Grad), optional. Ohne ihn arbeitet der Blueprint nur mit dem
+  Fensterkontakt.
+- Nur wenn ein Winkelsensor gewählt ist (Startwerte aus den Messwerten in Abschnitt 2:
+  0,0° / 4,4° / 23,5°):
+  - Winkel für „geschlossen“: bis 1°
+  - Bereich „kleine Öffnung“ (von–bis): 2–12°
+  - Bereich „ganz offen“ (von–bis): 15–35°
 - Person(en): Auslöser, wenn eine das Zuhause verlässt (Variante „letzte Person geht“ über `zone.home` prüfen)
 - Wetter-Entität mit stündlicher Vorhersage (Met.no); Vorhersagezeitraum 2 h, Regenschwelle 0,1 mm
 - DWD-Warnstufe (optional). Achtung: reagiert auf jede Warnung, auch Frost und Hitze → optionaler Filter nach Warnart
@@ -388,6 +399,10 @@ Grundlage ist die bestehende Automation in Anhang A. Daraus einen Blueprint mach
 - Bedingung für jede Meldung: Kontakt offen
 - Meldungen mit `tag`, Priorität hoch, iOS `time-sensitive`
 - Kontakt geht auf `off` → `clear_notification` mit demselben `tag`
+- Ist ein Winkelsensor gewählt, nennt die Meldung die Stufe: „kleine Öffnung“ oder „ganz offen“.
+
+**Spätere Option:** Regensensor. Bei Regen und offenem Fenster „Bitte schließen“, abhängig von der
+Stufe.
 
 **Offene Entscheidung:** Bisher wiederholt sich nur die Regenprüfung alle 15 min; Weggehen, Abend und
 DWD melden je einmal. Soll die Wiederholung für alle Auslöser gelten, solange das Fenster offen ist?
@@ -885,6 +900,48 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
     trotzdem mit dem ganzen Boden. Schließt eher zu viel, also unkritisch.
   - Sonderfall cos θ ≤ 0 (4.3, Schritt 1): auf vier Stellen gerundet verglichen wie
     `sonne_trifft_flaeche` in 4.1 oder ungerundet?
+- Warnung (4.4) mit Winkelsensor, vor Etappe 6 klären:
+  - Kontakt und Winkel widersprechen sich (Kontakt zu, Winkel offen oder umgekehrt): Was gilt?
+    Ein kurzer Widerspruch ist normal (Drehung 0,0–0,2 s vor dem Kontakt, Abschnitt 2). Ab welcher
+    Dauer zählt er?
+  - Gilt „Bedingung für jede Meldung: Kontakt offen“ mit Winkelsensor unverändert, oder reicht auch
+    ein Winkel in „kleine Öffnung“ oder „ganz offen“? Ebenso für `clear_notification`.
+  - Der Winkel liegt zwischen den Bereichen („geschlossen“, „kleine Öffnung“, „ganz offen“) oder
+    außerhalb aller Bereiche: Was gilt, und welche Stufe nennt die Meldung?
+  - Gehören die Grenzen zum Bereich (z. B. genau 1°, 2°, 12°, 15°, 35°)?
+  - Negative Winkel: BTHome überträgt die Drehung mit Vorzeichen (Auflösung 0,1°). Gilt z. B.
+    −0,5° als „geschlossen“, oder ist „bis 1°“ als Betrag gemeint?
+  - Der Winkelsensor ist nicht verfügbar (`unavailable` oder `unknown`, z. B. zweite Instanz oder
+    MQTT weg): Was gilt? Ebenso für andere Zustände, die keine Zahl sind (leer, Text).
+  - Veralteter Winkel: Ohne `expire_after` oder `availability` kann der MQTT-Sensor den letzten Wert
+    behalten, statt `unavailable` zu werden. Achtet der Blueprint auf das Alter des Werts, oder ist
+    das Sache der MQTT-Konfiguration und der Anleitung?
+  - Neustart des Haupt-HA: Ohne Retain ist der Winkel `unknown`, bis sich das Fenster bewegt. Was
+    nennt eine Meldung in dieser Zeit?
+  - Weg der Weitergabe (Statestream, eigene Automation oder MQTT-Discovery; mit oder ohne Retain):
+    Davon hängt ab, ob Einheit, `unavailable` und der letzte Wert im Haupt-HA ankommen. Festhalten,
+    Live-Test.
+  - Reihenfolge: Der Winkel kam gemessen vor dem Kontakt, garantiert ist das nicht. Kommt der
+    Kontakt zuerst, ist der Winkel noch der alte. Wird die Stufe erst beim Senden gelesen, braucht
+    die Meldung eine kurze Wartezeit?
+  - Die Stufe ändert sich, während die Meldung steht: mit demselben `tag` neu senden, oder gilt die
+    Stufe zum Zeitpunkt der Meldung?
+  - Eingaben passen nicht zusammen (von > bis, Bereiche überlappen): Ein Blueprint kann Eingaben
+    nicht gegeneinander prüfen. Was gilt, und meldet der Blueprint das?
+  - Einheit: HA hat keine Geräteklasse für Winkel, der Selektor kann nur nach `domain: sensor`
+    filtern, und nach MQTT kann die Einheit fehlen. Prüft der Blueprint `unit_of_measurement`,
+    oder steht das nur in der Anleitung?
+  - Eingaben nur sichtbar, wenn ein Winkelsensor gewählt ist (`visible`, laut Doku ab HA 2026.11,
+    dann `min_version: 2026.11.0`), oder in einem zugeklappten Abschnitt, der immer sichtbar ist?
+  - Namen und Anzahl der Winkel-Eingaben (je zwei Zahlen für „von“ und „bis“, also fünf) vor
+    Etappe 6 festlegen; eine spätere Änderung bricht Einrichtungen (`feat!:`).
+  - Schwingstellung (GPU): Welchen Winkel und welchen Kontaktzustand meldet sie, und in welchen
+    Bereich fällt sie?
+  - Der Nullpunkt verschiebt sich (Batteriewechsel, Kalibrierung, mit der Zeit), z. B. auf 1,5°
+    bei geschlossenem Fenster: Hinweis in der Anleitung, die Werte nach dem Einbau zu messen?
+  - Spätere Option Regensensor: Beim Öffnen durchläuft der Winkel „kleine Öffnung“. Braucht eine
+    Regel nach Stufe eine Wartezeit (`for:`), und beginnt sie nach einem Neustart neu?
+  - Soll die Beschattung (4.3, „nur bei geschlossenem Fenster fahren“) den Winkel ebenfalls nutzen?
 - ~~Erforderliche Prüfungen auf dem Release-PR~~ entschieden: schließen und wieder öffnen (6.7)
 - ~~`bump-minor-pre-major`~~ entschieden: `true` (6.3)
 

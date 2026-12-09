@@ -378,6 +378,12 @@ weiter, ergibt sich 63,8 %.
 Grundlage ist die bestehende Automation in Anhang A. Daraus einen Blueprint machen, beide Teile
 (Warnen und Meldung entfernen) in einem.
 
+Vorbild für Empfänger, Meldung bei langer Öffnung und Verzicht auf Wiederholung ist Cover
+Automation v2: [`automations/cover_automation_v2.yaml`](https://github.com/TheRealSimon42/ha-blueprints/blob/main/automations/cover_automation_v2.yaml),
+Eingaben im Abschnitt `notification_section`, Zweige `window_open_long`, `window_tilted_long` und
+`window_closed` (Stand 09.12.2026). Übernommen wird nur das Prinzip, kein Code. CA v2 liest
+„gekippt“ aus dem Zustand des Fenstersensors; hier kommt die Stufe aus dem Winkelsensor.
+
 **Eingaben**
 
 - Fensterkontakt (`binary_sensor`, `on` = offen)
@@ -392,20 +398,37 @@ Grundlage ist die bestehende Automation in Anhang A. Daraus einen Blueprint mach
 - Wetter-Entität mit stündlicher Vorhersage (Met.no); Vorhersagezeitraum 2 h, Regenschwelle 0,1 mm
 - DWD-Warnstufe (optional). Achtung: reagiert auf jede Warnung, auch Frost und Hitze → optionaler Filter nach Warnart
 - Uhrzeit Abendkontrolle (22:30), Prüfintervall Regen (15 min)
-- Benachrichtigungsziel (Companion-App)
+- Meldung bei langer Öffnung, Minuten einstellbar, Startwerte wie CA v2:
+  - nach 45 min „ganz offen“, ohne Winkelsensor „offen“
+  - nach 60 min „kleine Öffnung“ (nur mit Winkelsensor)
+- Empfänger: Geräte mit der Companion-App (Geräteauswahl, gefiltert auf die Integration
+  `mobile_app`, mehrere möglich), wie CA v2. Ersetzt den festen Benachrichtigungsdienst aus
+  Anhang A.
 
 **Verhalten**
 
-- Bedingung für jede Meldung: Kontakt offen
-- Meldungen mit `tag`, Priorität hoch, iOS `time-sensitive`
-- Kontakt geht auf `off` → `clear_notification` mit demselben `tag`
+- Bedingung für jede Meldung: Kontakt offen (gilt nicht für das Löschen beim Schließen)
+- Auslöser: Weggehen, Abendkontrolle, DWD-Warnung, Regenprüfung und lange Öffnung; dazu das
+  Schließen, das nur die Meldung löscht
+- Lange Öffnung wie CA v2: Ohne Winkelsensor meldet der Blueprint, wenn der Kontakt seit 45 min
+  offen ist. Mit Winkelsensor gilt die Zeit je Stufe: 45 min „ganz offen“, 60 min „kleine Öffnung“.
+- **Keine Wiederholung**, wie CA v2: Jeder Auslöser meldet einmal. Die Regenprüfung läuft alle
+  15 min, meldet aber je Öffnung höchstens einmal. Anders als Anhang A, wo sie bei jeder Prüfung
+  erneut meldet.
+- Alle Meldungen des Fensters tragen denselben `tag`; eine neuere ersetzt die ältere auf dem Gerät.
+  Priorität hoch, iOS `time-sensitive`.
+- Kontakt geht auf `off` → `clear_notification` mit diesem `tag` an alle gewählten Geräte
 - Ist ein Winkelsensor gewählt, nennt die Meldung die Stufe: „kleine Öffnung“ oder „ganz offen“.
+
+**Bewusst nicht aus CA v2 übernommen**
+
+- Schlafmodus-Helfer (dort unterdrückt ein `input_boolean` die Meldungen): nicht gewünscht.
+- Knopf „Rollladen schließen“ in der Meldung: Der VELUX-Rollladen wird nach Herstellerempfehlung
+  nur bei geschlossenem Fenster bedient (Abschnitt 2, 4.3), die Meldung kommt aber gerade bei
+  offenem Fenster.
 
 **Spätere Option:** Regensensor. Bei Regen und offenem Fenster „Bitte schließen“, abhängig von der
 Stufe.
-
-**Offene Entscheidung:** Bisher wiederholt sich nur die Regenprüfung alle 15 min; Weggehen, Abend und
-DWD melden je einmal. Soll die Wiederholung für alle Auslöser gelten, solange das Fenster offen ist?
 
 ## 5. Repo-Aufbau
 
@@ -818,7 +841,8 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
   `--fail-on-warnings` grün (6.1)
 - ~~Pfad nach dem Import~~ geklärt: `use_blueprint: path:` relativ zu `blueprints/template/`
   (Skill `sonnengeometrie` Abschnitt 5)
-- Benachrichtigungsziel für die Companion-App im Blueprint: gängiges Muster
+- Empfänger der Meldungen (4.4): Geräteauswahl entschieden; wie daraus der Dienstaufruf wird,
+  steht unter „Meldungen (4.4)“ weiter unten
 - `device_class` und Einheiten: `illuminance` (lx), `irradiance` (W/m²)
 - ~~Prüft `frenck/action-home-assistant` auch Template-Blueprints mit?~~ geklärt: Sie lädt sie,
   macht aber nie rot – Schemafehler werden still verworfen, Ladefehler sind nur Warnungen (6.1,
@@ -942,6 +966,77 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
   - Spätere Option Regensensor: Beim Öffnen durchläuft der Winkel „kleine Öffnung“. Braucht eine
     Regel nach Stufe eine Wartezeit (`for:`), und beginnt sie nach einem Neustart neu?
   - Soll die Beschattung (4.3, „nur bei geschlossenem Fenster fahren“) den Winkel ebenfalls nutzen?
+- Meldungen (4.4), vor Etappe 6 klären:
+  - Wie merkt sich die Regenprüfung ohne Helfer, dass sie in dieser Öffnung schon gemeldet hat?
+    Oder doch mit Helfer (Abschnitt 3 erlaubt Helfer für interne Zustände, die einen Neustart
+    überstehen müssen)? `last_triggered` taugt nicht: ein Wert je Automation, gesetzt bei jedem
+    Lauf über die oberste Bedingung hinaus, auch durch Weggehen, Abend und Schließen, und er
+    übersteht einen Neustart.
+  - Was ist „eine Öffnung“: vom Öffnen bis zum Schließen laut Kontakt? Beginnt mit dem Winkelsensor
+    bei einem Stufenwechsel eine neue? Kurzes Zu und wieder Auf (Kontakt flattert): neue Öffnung?
+    CA v2 entprellt das Schließen mit `for:` 2 s; beginnt eine solche Wartezeit nach einem
+    Neustart neu? Ist der Kontakt bei offenem Fenster kurz `unavailable` (Zigbee-Aussetzer) und
+    kehrt zu `on` zurück, beginnt die lange Öffnung neu: zweite Meldung in derselben Öffnung?
+  - Lange Öffnung nach einem Neustart oder Neuladen: Eine Wartezeit mit `for:` beginnt dann neu
+    (HA-Doku, State-Trigger). Beim Neuladen ändert sich der Zustand eines schon offenen Fensters
+    danach nicht mehr. Annahme, nicht belegt: Nach einem Neustart kann der Kontakt über
+    Zigbee2MQTT erst `unknown` oder `unavailable` sein und dann auf `on` wechseln, dann beginnen
+    die 45 min neu. Meldet der Blueprint in dieser Öffnung gar nicht mehr, später oder sofort?
+    Live-Test.
+  - Lange Öffnung mit Winkelsensor: Der Winkel ändert sich in Schritten von 0,1°, ein `for:` auf
+    den Zustand des Sensors begänne bei jeder Änderung neu. Ein `numeric_state`-Trigger mit
+    `above`/`below` und `for:` hält laut Doku Werte innerhalb der Grenzen aus; ob Änderungen
+    innerhalb der Grenzen die Zeit neu starten, sagt sie nicht ausdrücklich. Woran hängt die Zeit
+    je Stufe?
+  - „Jeder Auslöser meldet einmal“: je Ereignis oder je Öffnung? Bleibt das Fenster über Nacht
+    offen, meldet die Abendkontrolle am nächsten Tag wieder? Geht jemand, kommt zurück und geht
+    erneut: zweite Meldung? Steigt die DWD-Stufe von 1 auf 3, löst `numeric_state` mit
+    `above: 0` nicht neu aus: gewollt?
+  - Stufenwechsel (ganz offen ↔ kleine Öffnung): Beginnt die Zeit der neuen Stufe ab dem Wechsel
+    (so CA v2, dort `for:` je Zustand), und meldet dann jede Stufe je einmal? Zusammen mit dem
+    Punkt „Die Stufe ändert sich, während die Meldung steht“ unter „Warnung (4.4) mit
+    Winkelsensor“ entscheiden.
+  - Bereich der Minuten-Eingaben (min, max, Schrittweite; CA v2: 5–240 und 5–480): Gibt es „aus“
+    (0 oder leer)?
+  - Meldetext für die lange Öffnung festlegen (Anhang A hat Texte nur für Weggehen, DWD, Abend und
+    Regen); `ttl: 0` aus Anhang A übernehmen?
+  - Regenschwelle: Anhang A vergleicht mit `> 0.1`, genau 0,1 mm löst nicht aus. `>` oder `≥`?
+  - Wie wird das Verhalten getestet? Die Tests rendern nur Jinja-Vorlagen. Vorschlag: Stufe,
+    Regen ja/nein, Meldetext und Dienstname als Jinja-Test; Selektor, Startwerte und `mode` als
+    Struktur-Test; keine Wiederholung, „je Öffnung“ und Ersetzen per `tag` nur als Live-Test
+    (Skill `ha-testen`). Ein HA-Testgerüst wäre eine neue Abhängigkeit.
+  - CI-Fixture: Die Instanz in `tests/fixtures/automations.yaml` braucht für die Geräteauswahl
+    Geräte, in der CI gibt es keine `mobile_app`-Geräte. Hängt an „Keine Geräte gewählt“.
+  - Winkel zwischen den Bereichen, außerhalb oder nicht verfügbar: Welche Zeit gilt für die lange
+    Öffnung, die 45 min für „offen“ ohne Winkelsensor?
+  - Dienstaufruf zur Geräteauswahl: CA v2 bildet `notify.mobile_app_<Gerätename>` aus dem Namen
+    des Geräts. Laut Quelltext ändert Umbenennen in HA nur `name_by_user`, Name und Dienst
+    bleiben; Umbenennen in der App ändert beides. Offen: zwei Geräte mit gleichem Namen, und CA v2
+    rechnet `"mobile_app_" + slugify(name)`, HA `slugify("mobile_app_" + name)`. Gibt es ein
+    belastbareres Muster, das `tag`, `clear_notification` und die iOS-Daten weiterhin erlaubt?
+  - Fehlt der Dienst eines gewählten Geräts (Companion-App entfernt, Gerät ohne Namen), bricht
+    der Lauf ab, und die übrigen Geräte bekommen nichts? CA v2 setzt `continue_on_error: true`;
+    ob das einen fehlenden Dienst abfängt, ist nicht nachgelesen.
+  - Wird ein Gerät aus der Auswahl entfernt, während eine Meldung steht, löscht
+    `clear_notification` sie dort nicht mehr (höchstens Anleitung).
+  - Keine Geräte gewählt: Pflichteingabe, oder wie CA v2 „leer = keine Meldungen“?
+  - Der `tag` muss je Fenster eindeutig sein, sonst stören sich zwei Instanzen. CA v2 leitet ihn
+    aus der Entitäts-ID des Sensors ab, Anhang A nutzt fest `dachfenster`. Woraus hier?
+  - Gemeinsamer `tag`: Eine spätere Meldung (z. B. lange Öffnung) ersetzt eine frühere mit anderem
+    Grund (z. B. Regen). Nennt die neue nur ihren eigenen Grund oder alle bisherigen?
+  - Ersetzen per `tag` und `clear_notification`: auf Android und iOS gleich? Live-Test.
+  - Fenster wird geschlossen, während HA nicht läuft: `clear_notification` fehlt, die Meldung
+    bleibt auf dem Gerät stehen. Beim Start nachholen?
+  - Zwei Auslöser zugleich (z. B. Abendkontrolle und Regenprüfung um 22:30): Anhang A läuft mit
+    `mode: single` und `max_exceeded: silent`, der zweite Lauf fiele weg. Ohne Wiederholung fehlt
+    dann dessen Meldung. Welcher Modus (CA v2: `parallel`)? Wettlauf zwischen Warnen und Löschen:
+    Mit `single` fällt das Schließen weg, solange ein Warnlauf läuft (z. B. während
+    `weather.get_forecasts`), und `clear_notification` fehlt. Mit `parallel` kann ein Warnlauf,
+    der den Kontakt noch offen gelesen hat, seine Meldung nach dem Löschen senden; sie bleibt
+    stehen.
+  - Hausweiter Pause-Helfer (Abschnitt 3): In CA v2 sperrt die Pause die Meldungen bei langer
+    Öffnung, das Löschen beim Schließen aber nicht. Gilt das für die Warnung ebenfalls, oder warnt
+    sie immer?
 - ~~Erforderliche Prüfungen auf dem Release-PR~~ entschieden: schließen und wieder öffnen (6.7)
 - ~~`bump-minor-pre-major`~~ entschieden: `true` (6.3)
 

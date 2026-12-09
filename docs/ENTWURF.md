@@ -44,7 +44,17 @@ Gemeint sind Anlagenwerte wie Maße und Kalibrierung, nicht Messwerte zum Verhal
   `on` = offen.
   - Derselbe Kontakt sendet zusätzlich über Bluetooth (BTHome) an eine zweite HA-Instanz. Die gibt
     die Drehung (Winkel in Grad) per MQTT weiter. Zigbee und Bluetooth laufen gleichzeitig.
-  - Gemessene Drehung: geschlossen 0,0°, kleiner Spalt 4,4°, weit offen 23,5°.
+  - Gemessene Drehung: geschlossen 0,0°, kleiner Spalt 4,4°, weit offen 23,5°, ganz aufgeklappt
+    ca. 50°, Putzstellung 79°.
+  - Der Kontakt schaltet beim Öffnen und beim Schließen bei 2,0°; ein kleiner Spalt (4,4°) gilt
+    also als offen. In der Putzstellung ist er `on` (09.12.2026).
+  - Nach einem HA-Neustart ist der Kontakt kurz `unknown` und hat nach gut 1 min (Ende des Starts)
+    seinen Wert zurück, ohne dass sich das Fenster bewegt; `last_changed` liegt danach beim
+    Neustart (09.12.2026).
+  - Wird auf der zweiten Instanz die MQTT-Integration deaktiviert, zeigt das Haupt-HA weiter den
+    letzten Winkel (09.12.2026).
+- Companion-App unter Android: Eine zweite Meldung mit gleichem `tag` ersetzt die erste,
+  `clear_notification` löscht sie (09.12.2026).
   - Die Drehung kam 0,0 bis 0,2 s vor dem Zigbee-Kontakt an.
 - PV-Anlage auf derselben Dachfläche wie das Fenster. Ausrichtung, Neigung und kWp sind in
   Solar Forecast ML (SFML) hinterlegt. SFML zählt den Azimut wie HA.
@@ -61,7 +71,7 @@ Gemeint sind Anlagenwerte wie Maße und Kalibrierung, nicht Messwerte zum Verhal
 | Position des Rollladens | folgt der Sonne (Fleck- und Hitze-Regel, 4.3) statt fester Beschattungsposition | deckt nur so viel Glas ab, wie Tisch, Boden oder Hitzeschutz brauchen |
 | Cover Automation v2 | fürs Dachfenster nicht zusätzlich; dieselben Helfer für Pause, Nachtmodus und Öffnungszeit | zwei Automationen würden gegeneinander fahren; die Helfer gelten im ganzen Haus |
 | Sensoren | Template-Blueprints | Automations-Blueprints können keine Entitäten anlegen |
-| Stellschrauben (Schwellen, Maße, Grenzen, Zeiten) | Eingaben im Automations-Blueprint | in der Oberfläche änderbar; Helfer nur für Dashboard-Schalter und hausweite Zustände (4.3), dazu evtl. für interne Zustände, die einen Neustart überstehen müssen (Abschnitt 8) |
+| Stellschrauben (Schwellen, Maße, Grenzen, Zeiten) | Eingaben im Automations-Blueprint | in der Oberfläche änderbar; Helfer nur für Dashboard-Schalter und hausweite Zustände (4.3), dazu für interne Zustände, die einen Neustart überstehen müssen (4.4: letzte Regenmeldung; für 4.3 noch offen, siehe Abschnitt 8) |
 | Azimut-Zählweise | Kompass: 0 = N, 90 = O, 180 = S, 270 = W | wie HA und SFML |
 | SFML | keinen Code übernehmen | proprietäre Lizenz, teils verschleiert; die Physik hier ist Lehrbuchwissen |
 | Lizenz | MIT | wie wled-matrix-display |
@@ -387,38 +397,163 @@ Eingaben im Abschnitt `notification_section`, Zweige `window_open_long`, `window
 **Eingaben**
 
 - Fensterkontakt (`binary_sensor`, `on` = offen)
-- Winkelsensor (`sensor`, Grad), optional. Ohne ihn arbeitet der Blueprint nur mit dem
-  Fensterkontakt.
-- Nur wenn ein Winkelsensor gewählt ist (Startwerte aus den Messwerten in Abschnitt 2:
-  0,0° / 4,4° / 23,5°):
-  - Winkel für „geschlossen“: bis 1°
-  - Bereich „kleine Öffnung“ (von–bis): 2–12°
-  - Bereich „ganz offen“ (von–bis): 15–35°
 - Person(en): Auslöser, wenn eine das Zuhause verlässt (Variante „letzte Person geht“ über `zone.home` prüfen)
 - Wetter-Entität mit stündlicher Vorhersage (Met.no); Vorhersagezeitraum 2 h, Regenschwelle 0,1 mm
 - DWD-Warnstufe (optional). Achtung: reagiert auf jede Warnung, auch Frost und Hitze → optionaler Filter nach Warnart
 - Uhrzeit Abendkontrolle (22:30), Prüfintervall Regen (15 min)
-- Meldung bei langer Öffnung, Minuten einstellbar, Startwerte wie CA v2:
-  - nach 45 min „ganz offen“, ohne Winkelsensor „offen“
+- Helfer „Letzte Regenmeldung“ (`input_datetime` mit Datum und Uhrzeit), Pflicht, je Fenster ein
+  eigener. Er merkt sich, wann die Regenprüfung zuletzt gemeldet hat, und übersteht so einen
+  Neustart (Abschnitt 3: Helfer für interne Zustände).
+- Meldung bei langer Öffnung, Minuten einstellbar (0–480, Schrittweite 5, 0 = aus), Startwerte
+  wie CA v2:
+  - nach 45 min „ganz offen“, ohne Winkelsensor oder bei unbestimmter Stufe „offen“
   - nach 60 min „kleine Öffnung“ (nur mit Winkelsensor)
 - Empfänger: Geräte mit der Companion-App (Geräteauswahl, gefiltert auf die Integration
-  `mobile_app`, mehrere möglich), wie CA v2. Ersetzt den festen Benachrichtigungsdienst aus
-  Anhang A.
+  `mobile_app`, mehrere möglich), wie CA v2. Pflichteingabe: Ohne Empfänger tut der Blueprint
+  nichts. Ersetzt den festen Benachrichtigungsdienst aus Anhang A.
+- Abschnitt „Winkelsensor (optional)“, zugeklappt, ohne `visible`. Abschnitte gibt es seit
+  HA 2024.6; jede Eingabe in einem zugeklappten Abschnitt braucht einen Startwert
+  ([Blueprint-Schema](https://www.home-assistant.io/docs/blueprint/schema/)). Startwerte aus den
+  Messwerten in Abschnitt 2 (geschlossen 0,0°, kleiner Spalt 4,4°, weit offen 23,5°, ganz
+  aufgeklappt ca. 50°, Putzstellung 79°):
+  - Winkelsensor (`sensor`, Grad), leer = ohne Winkelsensor
+  - Winkel für „geschlossen“: bis 1°
+  - Bereich „kleine Öffnung“: von 2°, bis 12°
+  - Bereich „ganz offen“: von 15°, bis 90° (schließt ganz aufgeklappt und Putzstellung ein)
+
+  Das sind fünf Zahlen-Eingaben. Ihre Anzahl ist festgelegt; eine spätere Änderung bricht
+  Einrichtungen (`feat!:`).
 
 **Verhalten**
 
-- Bedingung für jede Meldung: Kontakt offen (gilt nicht für das Löschen beim Schließen)
+- **Der Kontakt entscheidet, ob das Fenster offen ist.** Er ist die Bedingung jeder Meldung
+  (`on`), und sein Wechsel auf `off` löscht die Meldung. Der Winkel bestimmt nur die Stufe, also
+  Meldetext und Minuten der langen Öffnung. Widersprechen sich Kontakt und Winkel, gilt der
+  Kontakt; eine Wartezeit für den Widerspruch braucht es nicht.
+- **Stufe** (nur mit Winkelsensor): aus dem Betrag des Winkels; die Grenzen gehören zum Bereich.
+  - im Bereich „kleine Öffnung“ → „kleine Öffnung“
+  - im Bereich „ganz offen“ → „ganz offen“
+  - sonst „Stufe unbestimmt“: in einer Lücke, außerhalb aller Bereiche, im Bereich
+    „geschlossen“ bei offenem Kontakt oder wenn der Winkel keine Zahl ist (`unavailable`,
+    `unknown`, leer, Text; etwa nach einem Neustart ohne Retain). Dann gilt alles wie ohne
+    Winkelsensor: Meldung „offen“, 45 min.
+
+  Die Eingaben werden nicht gegeneinander geprüft (ein Blueprint kann das nicht). Überlappende
+  Bereiche oder „von“ größer als „bis“ stehen nur als Hinweis in der Anleitung.
+- Die Stufe wird beim Senden gelesen, ohne Wartezeit: Kein Auslöser meldet im Moment des Öffnens,
+  die früheste Meldung kommt nach der langen Öffnung. Ändert sich die Stufe, während eine Meldung
+  steht, wird deshalb nicht neu gesendet; Ausnahme ist die zweite Meldung zur langen Öffnung
+  (siehe dort).
+- **Eine Öffnung** reicht vom Wechsel des Kontakts auf `on` bis zum Wechsel auf `off`. Ein
+  Stufenwechsel beginnt keine neue Öffnung. `unavailable` und `unknown` zählen als nicht offen;
+  kehrt der Kontakt danach auf `on` zurück, beginnt eine neue Öffnung (dann ist eine zweite
+  Meldung zur langen Öffnung möglich).
 - Auslöser: Weggehen, Abendkontrolle, DWD-Warnung, Regenprüfung und lange Öffnung; dazu das
   Schließen, das nur die Meldung löscht
-- Lange Öffnung wie CA v2: Ohne Winkelsensor meldet der Blueprint, wenn der Kontakt seit 45 min
-  offen ist. Mit Winkelsensor gilt die Zeit je Stufe: 45 min „ganz offen“, 60 min „kleine Öffnung“.
-- **Keine Wiederholung**, wie CA v2: Jeder Auslöser meldet einmal. Die Regenprüfung läuft alle
-  15 min, meldet aber je Öffnung höchstens einmal. Anders als Anhang A, wo sie bei jeder Prüfung
-  erneut meldet.
-- Alle Meldungen des Fensters tragen denselben `tag`; eine neuere ersetzt die ältere auf dem Gerät.
-  Priorität hoch, iOS `time-sensitive`.
-- Kontakt geht auf `off` → `clear_notification` mit diesem `tag` an alle gewählten Geräte
-- Ist ein Winkelsensor gewählt, nennt die Meldung die Stufe: „kleine Öffnung“ oder „ganz offen“.
+- **Lange Öffnung**: Die Zeit läuft ab dem Öffnen (`last_changed` des Kontakts), nicht ab einem
+  Stufenwechsel. Gemeldet wird,
+  - nach 45 min, wenn die Stufe dann „ganz offen“ oder unbestimmt ist oder kein Winkelsensor
+    gewählt ist,
+  - nach 60 min, wenn die Stufe „kleine Öffnung“ ist,
+  - ab 60 min unabhängig von der Stufe (allgemein: ab der größeren der beiden Zeiten).
+
+  Ohne Winkelsensor heißt das: Meldung, wenn der Kontakt seit 45 min offen ist. Wer zwischen
+  Minute 45 und 60 von „ganz offen“ auf „kleine Öffnung“ und zurück stellt, kann eine zweite
+  Meldung bekommen; das ist in Kauf genommen. Eine Zeit von 0 schaltet die Meldung für diese Stufe
+  ab.
+
+  Umsetzung als Template-Trigger mit `now()` und `last_changed` statt `for:`. Er feuert beim Wechsel
+  der Vorlage von falsch auf wahr und wird zu Beginn jeder Minute neu ausgewertet
+  ([Template-Trigger](https://www.home-assistant.io/triggers/template/)).
+  Beim Neuladen der Automationen bleibt `last_changed` erhalten: Die Meldung kommt pünktlich und
+  nicht doppelt; ein `for:` beginnt dagegen neu und meldet bei einem schon offenen Fenster nie. Nach
+  einem Neustart beginnt `last_changed` neu (Quelltext `core.py`, live bestätigt, Abschnitt 2),
+  die Zeit „lange offen“ zählt dann neu, und die Meldung kommt später. Einen Start-Auslöser
+  braucht es nicht: Der Kontakt hat nach dem Start von selbst seinen Wert zurück.
+  Die Einträge des Blueprints kommen über `trigger_variables` in den Trigger.
+
+  Meldetext: Titel „🪟 Dachfenster ist offen“, Text z. B. „Seit 45 Minuten offen (ganz offen).“
+  mit der tatsächlichen Zeit; ohne Stufe in Klammern, wenn sie unbestimmt ist oder kein
+  Winkelsensor gewählt ist.
+- **Keine Wiederholung**, wie CA v2: Jeder Auslöser meldet einmal.
+  - Weggehen und Abendkontrolle melden je Ereignis: Wer erneut geht, bekommt eine neue Meldung,
+    ebenso am nächsten Abend, wenn das Fenster über Nacht offen bleibt.
+  - DWD: Jeder Anstieg der Warnstufe meldet (z. B. 1 → 3), nicht nur der Wechsel von 0 auf eine
+    Warnung wie in Anhang A.
+  - Regenprüfung: läuft alle 15 min, meldet aber je Öffnung höchstens einmal. Sie meldet nur, wenn
+    der Helfer „Letzte Regenmeldung“ älter ist als `last_changed` des Kontakts, und setzt ihn danach
+    auf jetzt. Nach einem Neustart beginnt `last_changed` neu, dann ist eine zweite Regenmeldung
+    möglich. Anders als Anhang A, wo sie bei jeder Prüfung erneut meldet.
+  - Regen gilt ab der Regenschwelle (`≥ 0,1 mm`); Anhang A vergleicht mit `> 0.1`.
+- Alle Meldungen des Fensters tragen denselben `tag`; eine neuere ersetzt die ältere auf dem Gerät
+  und nennt nur ihren eigenen Grund. Der `tag` wird zur Laufzeit aus der Entitäts-ID des Kontakts
+  gebildet (Punkt durch `_` ersetzt), so stören sich zwei Fenster nicht. Priorität hoch, `ttl: 0`,
+  iOS `time-sensitive` (wie Anhang A).
+- Kontakt geht auf `off` → `clear_notification` mit diesem `tag` an alle gewählten Geräte.
+  State-Trigger `to: "off"` ohne `from` und ohne `for:`: Er feuert auch bei `unknown` oder
+  `unavailable` → `off` ([Trigger-Doku](https://www.home-assistant.io/docs/automation/trigger/),
+  Abschnitt zu `unavailable`/`unknown`: „The State changed trigger does react to that change“).
+  Wurde das Fenster geschlossen, während HA nicht lief, holt das das Löschen nach: Der Kontakt
+  wechselt nach dem Start von `unknown` auf seinen Wert (live bestätigt, Abschnitt 2). Dass das
+  Löschen dabei tatsächlich ausgelöst wird, ist noch nicht live getestet (Abschnitt 8). Flattert der
+  Kontakt, löscht das höchstens die Meldung.
+- Ist ein Winkelsensor gewählt und die Stufe bestimmt, nennt die Meldung sie: „kleine Öffnung“ oder
+  „ganz offen“.
+- **Dienstaufruf:** je gewähltem Gerät ein eigener Aufruf
+  `notify.<slugify('mobile_app_' ~ Gerätename)>`, gebildet wie in HA. Gerätename ist der Name des
+  Geräts (`device_attr(…, 'name')`), nicht der in HA vergebene Anzeigename (`name_by_user`). Die
+  Notify-Entitäten von `mobile_app` kennen nur Titel und Text, kein `data` (Quelltext
+  `mobile_app/notify.py`); `tag`, `clear_notification` und die iOS-Daten gehen nur über den Dienst.
+- `mode: parallel`, damit gleichzeitige Auslöser (z. B. Abendkontrolle und Regenprüfung um 22:30)
+  nicht wegfallen. Direkt vor dem Senden prüft jeder Warnlauf den Kontakt noch einmal; so bleibt
+  zwischen Löschen und einer verspäteten Warnung nur ein Wettlauf von Millisekunden. Treffen zwei
+  Meldungen zugleich ein, ersetzt die spätere die frühere (gleicher `tag`).
+- Der hausweite Pause-Helfer (Abschnitt 3) ist keine Eingabe: Die Warnung kommt immer.
+- Die Beschattung (4.3) nutzt den Winkel nicht; dort reicht der Kontakt.
+
+**Für die Anleitung vormerken**
+
+- Einheit des Winkelsensors: Der Selektor kann nicht nach Einheit filtern, der Blueprint prüft sie
+  nicht. Der Sensor muss Grad liefern.
+- Veralteter Winkel: Der Blueprint achtet nicht auf das Alter des Werts. In der Instanz, die den
+  MQTT-Sensor definiert, `expire_after` setzen; dann wird der Wert nach Ablauf `unavailable`
+  ([MQTT-Sensor](https://www.home-assistant.io/integrations/sensor.mqtt/)). Schlimmstenfalls nennt
+  die Meldung sonst eine falsche Stufe.
+  - Live gesehen (Abschnitt 2): Fällt die Weitergabe aus, bleibt der letzte Winkel stehen.
+  - `expire_after` setzt den Wert nach Ablauf auf `unavailable`, wenn in dieser Zeit keine
+    Nachricht kam (BELEGT, MQTT-Sensor-Doku). Es taugt nur, wenn der Winkel auch im Stillstand
+    regelmäßig neu gesendet wird; sonst wird ein ruhendes Fenster nach Ablauf „unbestimmt“. Ob
+    der Sensor bzw. die zweite Instanz den Winkel im Stillstand erneut sendet, ist UNBELEGT.
+  - Sonst die Verfügbarkeit über den Online-Status der zweiten Instanz steuern (Option
+    `availability` der MQTT-Entitäten; Einzelheiten für die Anleitung nachlesen, UNBELEGT).
+- Nullpunkt: die Winkel nach dem Einbau und nach einem Batteriewechsel messen und die Bereiche
+  anpassen.
+- Bereiche dürfen sich nicht überlappen, „von“ muss kleiner sein als „bis“.
+- Empfänger, Grenzfälle des Dienstaufrufs (Quelltext, vom ha-experten geprüft):
+  - Zwei Geräte mit gleichem Namen: Nur eines hat einen Dienst, beide Einträge treffen dasselbe
+    Telefon. Geräte in der Companion-App unterschiedlich benennen.
+  - Fehlt der Dienst eines gewählten Geräts (z. B. App entfernt), bricht der Lauf ab, und die
+    übrigen Geräte bekommen nichts; `continue_on_error` fängt einen fehlenden Dienst nicht ab.
+  - Wird ein Gerät aus der Auswahl entfernt, während eine Meldung steht, löscht
+    `clear_notification` sie dort nicht mehr.
+- iOS: `clear_notification` wirkt laut Doku mitunter nur, wenn die App kürzlich benutzt wurde.
+- Helfer „Letzte Regenmeldung“: mit Datum und Uhrzeit anlegen (der Selektor kann das nicht
+  erzwingen) und je Fenster einen eigenen. Mit einem gemeinsamen Helfer unterdrückt die
+  Regenmeldung des einen Fensters die des anderen.
+- Die Eingabe „geschlossen“ wirkt wie eine Lücke (bei offenem Kontakt „Stufe unbestimmt“); ihren
+  Zweck in der Beschreibung der Eingabe nennen, damit sie nicht als Fehler gilt.
+
+**Prüfung**
+
+- Jinja-Tests (Vorlagen direkt aus dem Blueprint): Stufe einschließlich Grenzen, Betrag, Lücken
+  und Nicht-Zahlen; Regen ja/nein einschließlich genau 0,1 mm; Bedingung „Regen noch nicht
+  gemeldet“; Vorlage der langen Öffnung mit festem `now()` und `last_changed`; Meldetext; `tag`;
+  Dienstname.
+- Struktur-Tests: Selektoren, Startwerte, Abschnitt mit Startwerten, `mode`.
+- Nur live (Skill `ha-testen`): keine Wiederholung, „je Öffnung“, Ersetzen per `tag`. Ein
+  HA-Testgerüst wäre eine neue Abhängigkeit.
+- CI-Fixture (`tests/fixtures/automations.yaml`): erfundene Geräte-ID für die Empfänger. Ob HA die
+  Instanz damit ohne Warnung lädt, zeigt der CI-Lauf.
 
 **Bewusst nicht aus CA v2 übernommen**
 
@@ -428,7 +563,8 @@ Eingaben im Abschnitt `notification_section`, Zweige `window_open_long`, `window
   offenem Fenster.
 
 **Spätere Option:** Regensensor. Bei Regen und offenem Fenster „Bitte schließen“, abhängig von der
-Stufe.
+Stufe. Ob eine Regel nach Stufe eine Wartezeit braucht (beim Öffnen durchläuft der Winkel „kleine
+Öffnung“), wird mit der Option geklärt, nicht vor Etappe 6.
 
 ## 5. Repo-Aufbau
 
@@ -841,8 +977,8 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
   `--fail-on-warnings` grün (6.1)
 - ~~Pfad nach dem Import~~ geklärt: `use_blueprint: path:` relativ zu `blueprints/template/`
   (Skill `sonnengeometrie` Abschnitt 5)
-- Empfänger der Meldungen (4.4): Geräteauswahl entschieden; wie daraus der Dienstaufruf wird,
-  steht unter „Meldungen (4.4)“ weiter unten
+- ~~Empfänger der Meldungen (4.4)~~ entschieden: Geräteauswahl, je Gerät ein Aufruf
+  `notify.mobile_app_…` aus dem Gerätenamen (4.4)
 - `device_class` und Einheiten: `illuminance` (lx), `irradiance` (W/m²)
 - ~~Prüft `frenck/action-home-assistant` auch Template-Blueprints mit?~~ geklärt: Sie lädt sie,
   macht aber nie rot – Schemafehler werden still verworfen, Ladefehler sind nur Warnungen (6.1,
@@ -924,119 +1060,87 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
     trotzdem mit dem ganzen Boden. Schließt eher zu viel, also unkritisch.
   - Sonderfall cos θ ≤ 0 (4.3, Schritt 1): auf vier Stellen gerundet verglichen wie
     `sonne_trifft_flaeche` in 4.1 oder ungerundet?
-- Warnung (4.4) mit Winkelsensor, vor Etappe 6 klären:
-  - Kontakt und Winkel widersprechen sich (Kontakt zu, Winkel offen oder umgekehrt): Was gilt?
-    Ein kurzer Widerspruch ist normal (Drehung 0,0–0,2 s vor dem Kontakt, Abschnitt 2). Ab welcher
-    Dauer zählt er?
-  - Gilt „Bedingung für jede Meldung: Kontakt offen“ mit Winkelsensor unverändert, oder reicht auch
-    ein Winkel in „kleine Öffnung“ oder „ganz offen“? Ebenso für `clear_notification`.
-  - Der Winkel liegt zwischen den Bereichen („geschlossen“, „kleine Öffnung“, „ganz offen“) oder
-    außerhalb aller Bereiche: Was gilt, und welche Stufe nennt die Meldung?
-  - Gehören die Grenzen zum Bereich (z. B. genau 1°, 2°, 12°, 15°, 35°)?
-  - Negative Winkel: BTHome überträgt die Drehung mit Vorzeichen (Auflösung 0,1°). Gilt z. B.
-    −0,5° als „geschlossen“, oder ist „bis 1°“ als Betrag gemeint?
-  - Der Winkelsensor ist nicht verfügbar (`unavailable` oder `unknown`, z. B. zweite Instanz oder
-    MQTT weg): Was gilt? Ebenso für andere Zustände, die keine Zahl sind (leer, Text).
-  - Veralteter Winkel: Ohne `expire_after` oder `availability` kann der MQTT-Sensor den letzten Wert
-    behalten, statt `unavailable` zu werden. Achtet der Blueprint auf das Alter des Werts, oder ist
-    das Sache der MQTT-Konfiguration und der Anleitung?
-  - Neustart des Haupt-HA: Ohne Retain ist der Winkel `unknown`, bis sich das Fenster bewegt. Was
-    nennt eine Meldung in dieser Zeit?
-  - Weg der Weitergabe (Statestream, eigene Automation oder MQTT-Discovery; mit oder ohne Retain):
-    Davon hängt ab, ob Einheit, `unavailable` und der letzte Wert im Haupt-HA ankommen. Festhalten,
-    Live-Test.
-  - Reihenfolge: Der Winkel kam gemessen vor dem Kontakt, garantiert ist das nicht. Kommt der
-    Kontakt zuerst, ist der Winkel noch der alte. Wird die Stufe erst beim Senden gelesen, braucht
-    die Meldung eine kurze Wartezeit?
-  - Die Stufe ändert sich, während die Meldung steht: mit demselben `tag` neu senden, oder gilt die
-    Stufe zum Zeitpunkt der Meldung?
-  - Eingaben passen nicht zusammen (von > bis, Bereiche überlappen): Ein Blueprint kann Eingaben
-    nicht gegeneinander prüfen. Was gilt, und meldet der Blueprint das?
-  - Einheit: HA hat keine Geräteklasse für Winkel, der Selektor kann nur nach `domain: sensor`
-    filtern, und nach MQTT kann die Einheit fehlen. Prüft der Blueprint `unit_of_measurement`,
-    oder steht das nur in der Anleitung?
-  - Eingaben nur sichtbar, wenn ein Winkelsensor gewählt ist (`visible`, laut Doku ab HA 2026.11,
-    dann `min_version: 2026.11.0`), oder in einem zugeklappten Abschnitt, der immer sichtbar ist?
-  - Namen und Anzahl der Winkel-Eingaben (je zwei Zahlen für „von“ und „bis“, also fünf) vor
-    Etappe 6 festlegen; eine spätere Änderung bricht Einrichtungen (`feat!:`).
-  - Schwingstellung (GPU): Welchen Winkel und welchen Kontaktzustand meldet sie, und in welchen
-    Bereich fällt sie?
-  - Der Nullpunkt verschiebt sich (Batteriewechsel, Kalibrierung, mit der Zeit), z. B. auf 1,5°
-    bei geschlossenem Fenster: Hinweis in der Anleitung, die Werte nach dem Einbau zu messen?
-  - Spätere Option Regensensor: Beim Öffnen durchläuft der Winkel „kleine Öffnung“. Braucht eine
-    Regel nach Stufe eine Wartezeit (`for:`), und beginnt sie nach einem Neustart neu?
-  - Soll die Beschattung (4.3, „nur bei geschlossenem Fenster fahren“) den Winkel ebenfalls nutzen?
-- Meldungen (4.4), vor Etappe 6 klären:
-  - Wie merkt sich die Regenprüfung ohne Helfer, dass sie in dieser Öffnung schon gemeldet hat?
-    Oder doch mit Helfer (Abschnitt 3 erlaubt Helfer für interne Zustände, die einen Neustart
-    überstehen müssen)? `last_triggered` taugt nicht: ein Wert je Automation, gesetzt bei jedem
-    Lauf über die oberste Bedingung hinaus, auch durch Weggehen, Abend und Schließen, und er
-    übersteht einen Neustart.
-  - Was ist „eine Öffnung“: vom Öffnen bis zum Schließen laut Kontakt? Beginnt mit dem Winkelsensor
-    bei einem Stufenwechsel eine neue? Kurzes Zu und wieder Auf (Kontakt flattert): neue Öffnung?
-    CA v2 entprellt das Schließen mit `for:` 2 s; beginnt eine solche Wartezeit nach einem
-    Neustart neu? Ist der Kontakt bei offenem Fenster kurz `unavailable` (Zigbee-Aussetzer) und
-    kehrt zu `on` zurück, beginnt die lange Öffnung neu: zweite Meldung in derselben Öffnung?
-  - Lange Öffnung nach einem Neustart oder Neuladen: Eine Wartezeit mit `for:` beginnt dann neu
-    (HA-Doku, State-Trigger). Beim Neuladen ändert sich der Zustand eines schon offenen Fensters
-    danach nicht mehr. Annahme, nicht belegt: Nach einem Neustart kann der Kontakt über
-    Zigbee2MQTT erst `unknown` oder `unavailable` sein und dann auf `on` wechseln, dann beginnen
-    die 45 min neu. Meldet der Blueprint in dieser Öffnung gar nicht mehr, später oder sofort?
-    Live-Test.
-  - Lange Öffnung mit Winkelsensor: Der Winkel ändert sich in Schritten von 0,1°, ein `for:` auf
-    den Zustand des Sensors begänne bei jeder Änderung neu. Ein `numeric_state`-Trigger mit
-    `above`/`below` und `for:` hält laut Doku Werte innerhalb der Grenzen aus; ob Änderungen
-    innerhalb der Grenzen die Zeit neu starten, sagt sie nicht ausdrücklich. Woran hängt die Zeit
-    je Stufe?
-  - „Jeder Auslöser meldet einmal“: je Ereignis oder je Öffnung? Bleibt das Fenster über Nacht
-    offen, meldet die Abendkontrolle am nächsten Tag wieder? Geht jemand, kommt zurück und geht
-    erneut: zweite Meldung? Steigt die DWD-Stufe von 1 auf 3, löst `numeric_state` mit
-    `above: 0` nicht neu aus: gewollt?
-  - Stufenwechsel (ganz offen ↔ kleine Öffnung): Beginnt die Zeit der neuen Stufe ab dem Wechsel
-    (so CA v2, dort `for:` je Zustand), und meldet dann jede Stufe je einmal? Zusammen mit dem
-    Punkt „Die Stufe ändert sich, während die Meldung steht“ unter „Warnung (4.4) mit
-    Winkelsensor“ entscheiden.
-  - Bereich der Minuten-Eingaben (min, max, Schrittweite; CA v2: 5–240 und 5–480): Gibt es „aus“
-    (0 oder leer)?
-  - Meldetext für die lange Öffnung festlegen (Anhang A hat Texte nur für Weggehen, DWD, Abend und
-    Regen); `ttl: 0` aus Anhang A übernehmen?
-  - Regenschwelle: Anhang A vergleicht mit `> 0.1`, genau 0,1 mm löst nicht aus. `>` oder `≥`?
-  - Wie wird das Verhalten getestet? Die Tests rendern nur Jinja-Vorlagen. Vorschlag: Stufe,
-    Regen ja/nein, Meldetext und Dienstname als Jinja-Test; Selektor, Startwerte und `mode` als
-    Struktur-Test; keine Wiederholung, „je Öffnung“ und Ersetzen per `tag` nur als Live-Test
-    (Skill `ha-testen`). Ein HA-Testgerüst wäre eine neue Abhängigkeit.
-  - CI-Fixture: Die Instanz in `tests/fixtures/automations.yaml` braucht für die Geräteauswahl
-    Geräte, in der CI gibt es keine `mobile_app`-Geräte. Hängt an „Keine Geräte gewählt“.
-  - Winkel zwischen den Bereichen, außerhalb oder nicht verfügbar: Welche Zeit gilt für die lange
-    Öffnung, die 45 min für „offen“ ohne Winkelsensor?
-  - Dienstaufruf zur Geräteauswahl: CA v2 bildet `notify.mobile_app_<Gerätename>` aus dem Namen
-    des Geräts. Laut Quelltext ändert Umbenennen in HA nur `name_by_user`, Name und Dienst
-    bleiben; Umbenennen in der App ändert beides. Offen: zwei Geräte mit gleichem Namen, und CA v2
-    rechnet `"mobile_app_" + slugify(name)`, HA `slugify("mobile_app_" + name)`. Gibt es ein
-    belastbareres Muster, das `tag`, `clear_notification` und die iOS-Daten weiterhin erlaubt?
-  - Fehlt der Dienst eines gewählten Geräts (Companion-App entfernt, Gerät ohne Namen), bricht
-    der Lauf ab, und die übrigen Geräte bekommen nichts? CA v2 setzt `continue_on_error: true`;
-    ob das einen fehlenden Dienst abfängt, ist nicht nachgelesen.
-  - Wird ein Gerät aus der Auswahl entfernt, während eine Meldung steht, löscht
-    `clear_notification` sie dort nicht mehr (höchstens Anleitung).
-  - Keine Geräte gewählt: Pflichteingabe, oder wie CA v2 „leer = keine Meldungen“?
-  - Der `tag` muss je Fenster eindeutig sein, sonst stören sich zwei Instanzen. CA v2 leitet ihn
-    aus der Entitäts-ID des Sensors ab, Anhang A nutzt fest `dachfenster`. Woraus hier?
-  - Gemeinsamer `tag`: Eine spätere Meldung (z. B. lange Öffnung) ersetzt eine frühere mit anderem
-    Grund (z. B. Regen). Nennt die neue nur ihren eigenen Grund oder alle bisherigen?
-  - Ersetzen per `tag` und `clear_notification`: auf Android und iOS gleich? Live-Test.
-  - Fenster wird geschlossen, während HA nicht läuft: `clear_notification` fehlt, die Meldung
-    bleibt auf dem Gerät stehen. Beim Start nachholen?
-  - Zwei Auslöser zugleich (z. B. Abendkontrolle und Regenprüfung um 22:30): Anhang A läuft mit
-    `mode: single` und `max_exceeded: silent`, der zweite Lauf fiele weg. Ohne Wiederholung fehlt
-    dann dessen Meldung. Welcher Modus (CA v2: `parallel`)? Wettlauf zwischen Warnen und Löschen:
-    Mit `single` fällt das Schließen weg, solange ein Warnlauf läuft (z. B. während
-    `weather.get_forecasts`), und `clear_notification` fehlt. Mit `parallel` kann ein Warnlauf,
-    der den Kontakt noch offen gelesen hat, seine Meldung nach dem Löschen senden; sie bleibt
-    stehen.
-  - Hausweiter Pause-Helfer (Abschnitt 3): In CA v2 sperrt die Pause die Meldungen bei langer
-    Öffnung, das Löschen beim Schließen aber nicht. Gilt das für die Warnung ebenfalls, oder warnt
-    sie immer?
+- ~~Warnung (4.4) mit Winkelsensor~~ und ~~Meldungen (4.4)~~ entschieden am 09.12.2026: Kontakt
+  entscheidet über offen und zu, Winkel nur über die Stufe; Stufe, lange Öffnung, keine
+  Wiederholung, Regen-Helfer, DWD, `tag`, Löschen, Dienstaufruf, `mode` und Pause siehe 4.4
+  (Eingaben, Verhalten, „Für die Anleitung vormerken“, Prüfung).
+- Warnung (4.4), vor Etappe 6 klären:
+  - Namen der Eingaben festlegen (Anzahl der Winkel-Eingaben steht fest: fünf); eine spätere
+    Änderung bricht Einrichtungen (`feat!:`).
+  - Überlappen sich die Bereiche „kleine Öffnung“ und „ganz offen“ trotz Hinweis, liegt der
+    Winkel in beiden: Welche Stufe gilt? Festlegen, damit der Test eine Antwort prüfen kann.
+  - Eine Stufe aus (0 min), die andere nicht: Die Regel „ab der größeren Zeit unabhängig von der
+    Stufe“ darf dann eine abgeschaltete Stufe nicht doch melden. Ausdrücklich auch ohne
+    Winkelsensor: Steht die 45-min-Eingabe auf 0 und die 60-min-Eingabe nicht, darf nach 60 min
+    keine Meldung kommen, sonst gilt „ohne Winkelsensor wie bisher“ nicht mehr. Ebenso festlegen:
+    Gilt die 45-min-Eingabe ausdrücklich auch für „offen“ ohne Winkelsensor und für „unbestimmt“?
+    Und was gilt, wenn die Zeit für „kleine Öffnung“ kleiner ist als die für „ganz offen“?
+  - Regen ja/nein genau festlegen (vorgeschlagen wie Anhang A): Maximum der Einträge, nicht Summe;
+    „2 h“ = die ersten zwei stündlichen Einträge oder alles bis jetzt + 2 h; gilt die Liste der
+    Bedingungen (`rainy`, `pouring`, …) weiter; fehlendes oder leeres `precipitation` und eine
+    leere Antwort von `weather.get_forecasts`. Sind Zeitraum und Schwelle Eingaben (dann Name und
+    Selektor) oder fest?
+  - Regen-Helfer:
+    - Vergleich über `state_attr(helfer, 'timestamp')` gegen `as_timestamp(…last_changed)` und
+      Setzen mit `input_datetime.set_datetime` und `timestamp:`. `as_datetime(states(helfer))` ist
+      ohne Zeitzone und lässt sich nicht mit `last_changed` vergleichen.
+    - Helfer `unknown` oder `unavailable` (z. B. gelöscht): melden oder nicht?
+    - Ein neuer Helfer ohne gespeicherten Zustand steht auf heute 00:00 (Quelltext
+      `input_datetime`). Ein Fenster, das seit gestern offen ist, bekommt dann am ersten Tag keine
+      Regenmeldung: in Kauf nehmen oder abfangen?
+    - Helfer nur mit Uhrzeit: `timestamp` sind dann die Sekunden seit Mitternacht, der Helfer gilt
+      immer als älter, und es kommt alle 15 min eine Regenmeldung. Prüft der Blueprint `has_date`,
+      oder steht das nur in der Anleitung?
+    - Der Helfer speichert ganze Sekunden, `last_changed` hat Mikrosekunden: Öffnet das Fenster in
+      derselben Sekunde, in der gemeldet wird, ist eine zweite Regenmeldung möglich. Selten, als
+      Grenze festhalten.
+  - DWD „jeder Anstieg“: Zählt ein Wechsel aus `unavailable` oder `unknown` (z. B. nach jedem
+    Neustart bei aktiver Warnung) als Anstieg von 0? Reine Attributänderungen dürfen nicht
+    auslösen (laut State-Trigger-Doku mit `to: null`). Was gilt, wenn die Stufe gleich bleibt, die
+    Warnart aber wechselt und der Filter nach Warnart aktiv ist; wie sieht der Filter aus (Eingabe,
+    Werte, Test)?
+  - Meldetexte: Zeit bei der langen Öffnung abrunden oder runden, Format ab 60 min („Seit 75
+    Minuten“ oder „1 h 15 min“)? Texte für Weggehen, Abend, DWD und Regen mit Stufe festlegen
+    (Anhang A hat sie ohne Stufe).
+  - Pflichteingaben vollständig auflisten (Person(en), Wetter-Entität?) für die Minimalinstanz der
+    CI-Fixture und den Struktur-Test „Pflicht = ohne `default`“. Bekommt die Fixture für den
+    Regen-Helfer nur eine erfundene ID oder einen `input_datetime:` in
+    `tests/fixtures/configuration.yaml`?
+  - `min_version` des Warn-Blueprints: mindestens `2024.6.0` (Abschnitte); alles andere Genutzte
+    gegen die Prüfliste in 7.4 abgleichen. Ob der leere Startwert des Winkelsensors im
+    Entitäts-Selektor angenommen wird, zeigt der CI-Lauf.
+  - Testgerüst: `tests/conftest.py` braucht für 4.4 `now()`, Zustände mit `last_changed`,
+    `as_timestamp`, `slugify`, `device_attr`, `is_number`, eine Antwort von `weather.get_forecasts`
+    sowie `trigger_variables`. Jeder Nachbau braucht einen Beleg in der HA-Doku. HA nutzt für
+    `slugify` das Paket `python-slugify` (Umschrift ä → a, ß → ss); es zu übernehmen wäre eine
+    neue Abhängigkeit (Rückfrage), ein eigener Nachbau braucht Testfälle mit Umlauten,
+    Leerzeichen und Apostroph. Dazu ein Struktur-Test, dass in `trigger_variables` nur `!input`
+    steht, ein Test für den leeren Winkelsensor und eine Gegenprobe gegen die Regel „ab der
+    größeren Zeit“ (Zweig entfernen → Test bei „kleine Öffnung“ und 45 < t < 60 wird rot).
+    Die Vorlage der langen Öffnung muss `is_state(kontakt, 'on')` enthalten, sonst ist sie bei
+    geschlossenem Fenster schon wahr und feuert nach dem Öffnen nicht.
+  - Live-Test in Etappe 6: Automationen neu laden, während das Fenster offen ist und die lange
+    Öffnung noch nicht erreicht ist. Erwartet: Die Meldung kommt pünktlich und nur einmal.
+  - ~~Live-Tests L1–L4~~ erledigt am 09.12.2026, Ergebnisse in Abschnitt 2 und 4.4: Kontakt
+    schaltet bei 2,0° (L1, Startwert „ganz offen“ deshalb bis 90°); Kontakt nach Neustart von
+    selbst zurück, kein Start-Auslöser nötig (L2); letzter Winkel bleibt bei ausgefallener
+    Weitergabe stehen (L3, Anleitung); Ersetzen und Löschen per `tag` unter Android (L4).
+  - Noch offene Live-Tests (Nutzer, Skill `ha-testen`; nur Zustände und Zeiten zurückmelden,
+    keine Entitäts-IDs):
+    - **iOS: Ersetzen und Löschen per `tag`.** Unter Entwicklerwerkzeuge → Aktionen an ein
+      iOS-Gerät eine Meldung mit `data: {tag: test}` senden, dann eine zweite mit demselben `tag`
+      und anderem Text, dann `message: clear_notification` mit `tag: test`. Erwartet: Die zweite
+      Meldung ersetzt die erste, das Löschen entfernt sie; eventuell nur, wenn die App kürzlich
+      offen war.
+    - **Dienstname aus dem Gerätenamen.** Mit dem Live-Test des Blueprints: unter
+      Entwicklerwerkzeuge → Vorlage `{{ slugify('mobile_app_' ~ device_attr(ID, 'name')) }}` je
+      Gerät auswerten und mit den Diensten `notify.mobile_app_…` unter Aktionen vergleichen (der
+      Dienst hängt am Namen aus der Registrierung der App, nicht am Geräteregister). Erwartet:
+      gleich. Nur „stimmt“ oder „stimmt nicht“ zurückmelden.
+    - **Löschen bei `unknown` → `off`.** Meldung bei offenem Fenster stehen lassen, HA beenden,
+      Fenster schließen, HA starten. Erwartet: Nach dem Start (gut 1 min) wechselt der Kontakt von
+      `unknown` auf `off`, die Automation läuft (Trace) und die Meldung verschwindet. Bis dahin
+      Annahme.
 - ~~Erforderliche Prüfungen auf dem Release-PR~~ entschieden: schließen und wieder öffnen (6.7)
 - ~~`bump-minor-pre-major`~~ entschieden: `true` (6.3)
 

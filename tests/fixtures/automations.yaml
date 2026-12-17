@@ -1,3 +1,58 @@
 # Je Automations-Blueprint eine Instanz "minimal" (nur Pflichteingaben) und eine
-# "vollstaendig" (jede Eingabe belegt). Noch keine Blueprints (Etappe 2).
-[]
+# "vollstaendig" (jede Eingabe belegt); tests/test_struktur.py prüft beides.
+# path ist relativ zu blueprints/automation/.
+#
+# Alle Entitäts- und Geräte-IDs sind erfunden. Die Entitäten gibt es in der
+# Test-Konfiguration nicht (kein input_datetime: in configuration.yaml);
+# check_config prüft bei Automationen laut Quelltext nicht, ob sie existieren
+# (Skill sonnengeometrie, Abschnitt 5; Gegenprobe in Etappe 6).
+
+# Dachfenster offen – Warnung, minimal
+- id: beispiel_warnung_minimal
+  alias: Dachfenster offen – Warnung (minimal)
+  use_blueprint:
+    path: dachfenster/dachfenster_offen_warnung.yaml
+    input:
+      fensterkontakt: binary_sensor.beispiel_dachfenster
+      personen:
+        - person.beispiel_1
+      empfaenger:
+        - 0123456789abcdef0123456789abcdef
+      wetter: weather.beispiel
+      regen_helfer: input_datetime.beispiel_letzte_regenmeldung
+
+# Dachfenster offen – Warnung, vollständig
+- id: beispiel_warnung_vollstaendig
+  alias: Dachfenster offen – Warnung (vollständig)
+  use_blueprint:
+    path: dachfenster/dachfenster_offen_warnung.yaml
+    input:
+      fensterkontakt: binary_sensor.beispiel_dachfenster
+      personen:
+        - person.beispiel_1
+        - person.beispiel_2
+      empfaenger:
+        - 0123456789abcdef0123456789abcdef
+        - fedcba9876543210fedcba9876543210
+      abendkontrolle: "22:00:00"
+      minuten_offen: 30
+      minuten_kleine_oeffnung: 90
+      wetter: weather.beispiel
+      regen_helfer: input_datetime.beispiel_letzte_regenmeldung
+      regen_stunden: 3
+      regen_schwelle: 0.5
+      regen_pruefintervall: "/10"
+      dwd_warnstufe:
+        - sensor.beispiel_current_warning_level
+      dwd_warnarten:
+        - gewitter
+        - sturm
+        - regen
+        - schnee
+        - glaette
+      winkelsensor: sensor.beispiel_dachfenster_winkel
+      geschlossen_bis: 1.5
+      kleine_oeffnung_von: 2.5
+      kleine_oeffnung_bis: 12
+      ganz_offen_von: 15
+      ganz_offen_bis: 85

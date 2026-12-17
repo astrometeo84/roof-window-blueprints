@@ -16,6 +16,11 @@ Blueprints sie nutzen:
   den Vorlagen verdecken.)
 * HA gibt Vorlagen als native Python-Typen zurück, nicht als Zeichenkette –
   das macht ``native()`` nach.
+* Für Automations-Blueprints (Etappe 6): Zustandsobjekte (``states[...]`` mit
+  ``last_changed`` und ``name``), festes ``now()``, ``as_timestamp``,
+  ``is_number``, ``int`` wie in HA, ``device_attr`` aus einer Gerätetabelle,
+  ``slugify`` (Nachbau ohne python-slugify, Umfang in ``ha_slugify``),
+  Template-Variablen und ``trigger_variables``.
 
 Beleg für die nachgebauten Funktionen: Skill ``sonnengeometrie``, Abschnitt 5.
 Weicht der Nachbau von HA ab, ist ein Test wertlos. Die CI fängt das NICHT ab:
@@ -29,11 +34,14 @@ from __future__ import annotations
 import ast
 import math
 import re
+import unicodedata
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import yaml
 from jinja2 import Environment, StrictUndefined
+from jinja2.filters import do_int
 
 REPO = Path(__file__).resolve().parent.parent
 BLUEPRINT_ORDNER = REPO / "blueprints"
@@ -93,42 +101,134 @@ def input_default(blueprint: dict, name: str) -> Any:
     return find_input(blueprint, name)["default"]
 
 
-def blueprint_variablen(blueprint: dict, eingaben: dict[str, Any]) -> dict[str, Any]:
-    """Den Abschnitt ``variables:`` eines Blueprints auflösen wie HA.
+def _eingabe(blueprint: dict, eingaben: dict[str, Any], name: str) -> Any:
+    """Wert einer Eingabe wie HA: gesetzt, sonst Standardwert, sonst ``MissingInput``."""
+    if name in eingaben:
+        return eingaben[name]
+    return input_default(blueprint, name)
 
-    ``!input x`` wird durch den Wert der Eingabe ersetzt; fehlt er, gilt der
-    Standardwert aus dem Blueprint, fehlt auch der, ist das ein Fehler (in HA:
-    ``MissingInput``). Template-Variablen gibt es in unseren Blueprints nicht;
-    taucht eine auf, schlägt der Test laut fehl statt still falsch zu rechnen.
-    """
+
+def _pruefe_eingabenamen(blueprint: dict, eingaben: dict[str, Any]) -> None:
     # Ein Tippfehler im Test ({"kWp": 5}) rechnete sonst still mit dem Standardwert.
     unbekannt = set(eingaben) - set(all_inputs(blueprint))
     if unbekannt:
         raise KeyError(f"keine Eingabe des Blueprints: {sorted(unbekannt)}")
-    werte: dict[str, Any] = {}
+
+
+def blueprint_variablen(blueprint: dict, eingaben: dict[str, Any],
+                        hass: "FakeHass | None" = None, **kontext: Any) -> dict[str, Any]:
+    """Den Abschnitt ``variables:`` eines Blueprints auflösen wie HA.
+
+    ``!input x`` wird durch den Wert der Eingabe ersetzt; fehlt er, gilt der
+    Standardwert aus dem Blueprint, fehlt auch der, ist das ein Fehler (in HA:
+    ``MissingInput``). Template-Variablen werden der Reihe nach gerendert;
+    jede sieht ``kontext`` (z. B. ``trigger``) und die früheren Variablen
+    (HA: ``helpers/script_variables.py``, ``render_complex(value,
+    rendered_variables)``). Dafür braucht es ``hass``; ohne schlägt der Test
+    laut fehl statt still falsch zu rechnen. Schlüssel, die schon im Kontext
+    stehen, rendert HA nicht neu („if key in rendered_variables: continue“).
+    """
+    _pruefe_eingabenamen(blueprint, eingaben)
+    werte: dict[str, Any] = dict(kontext)
     for name, wert in (blueprint.get("variables") or {}).items():
-        if not (isinstance(wert, tuple) and wert[0] == "INPUT"):
-            raise NotImplementedError(f"Variable {name}: nur !input wird nachgebaut")
-        eingabe = wert[1]
-        if eingabe in eingaben:
-            werte[name] = eingaben[eingabe]
+        if name in werte:
+            continue
+        if isinstance(wert, tuple) and wert[0] == "INPUT":
+            werte[name] = _eingabe(blueprint, eingaben, wert[1])
+        elif isinstance(wert, str) and "{" in wert:
+            if hass is None:
+                raise NotImplementedError(f"Variable {name}: Vorlage braucht hass")
+            werte[name] = render(wert, hass, **werte)
         else:
-            werte[name] = input_default(blueprint, eingabe)
+            werte[name] = wert
+    return {k: v for k, v in werte.items() if k not in kontext}
+
+
+def trigger_variablen(blueprint: dict, eingaben: dict[str, Any]) -> dict[str, Any]:
+    """``trigger_variables:`` auflösen. Dort steht bei uns nur ``!input``.
+
+    HA erlaubt dort nur „limited templates“ (kein ``states``, kein ``now``);
+    eine Vorlage lässt dieser Nachbau deshalb gar nicht erst zu.
+    """
+    _pruefe_eingabenamen(blueprint, eingaben)
+    werte: dict[str, Any] = {}
+    for name, wert in (blueprint.get("trigger_variables") or {}).items():
+        if not (isinstance(wert, tuple) and wert[0] == "INPUT"):
+            raise NotImplementedError(f"trigger_variables {name}: nur !input")
+        werte[name] = _eingabe(blueprint, eingaben, wert[1])
     return werte
 
 
 # --------------------------------------------------------------------------
 # Zustandstabelle (das "Home Assistant" der Tests)
 # --------------------------------------------------------------------------
+# Fester Zeitpunkt der Tests, mit Zeitzone wie dt_util.now() in HA.
+JETZT = datetime(2026, 12, 17, 12, 0, 0, tzinfo=timezone.utc)
+
+
+class FakeState:
+    """Zustandsobjekt wie ``State``/``TemplateState`` in HA.
+
+    ``name`` wie ``State.name``: Attribut ``friendly_name``, sonst die
+    Objekt-ID mit Leerzeichen statt ``_`` (``core.py``).
+    """
+
+    def __init__(self, entity_id: str, state: str, attributes: dict, last_changed: datetime):
+        self.entity_id = entity_id
+        self.state = state
+        self.attributes = dict(attributes)
+        self.last_changed = last_changed
+
+    @property
+    def name(self) -> str:
+        return self.attributes.get("friendly_name") or self.entity_id.split(".", 1)[1].replace("_", " ")
+
+
+class _States:
+    """``states('x')`` gibt den Zustand als Text, ``states['x']`` das Objekt.
+
+    HA (``helpers/template/states.py``): ``AllStates.__getitem__ = __getattr__``;
+    eine volle Entitäts-ID ohne Zustand gibt ``None``.
+    """
+
+    def __init__(self, hass: "FakeHass"):
+        self._hass = hass
+
+    def __call__(self, entity: str) -> str:
+        return self._hass.fn_states(entity)
+
+    def __getitem__(self, entity: str) -> FakeState | None:
+        return self._hass.zustand(entity)
+
+
 class FakeHass:
-    """Minimale Zustandstabelle: Entity -> (state, attribute)."""
+    """Minimale Zustandstabelle: Entity -> (state, attribute), dazu Zeit und Geräte."""
 
     def __init__(self, states: dict[str, tuple[str, dict]] | None = None):
         self.states: dict[str, tuple[str, dict]] = states or {}
+        self.geaendert: dict[str, datetime] = {}
+        self.jetzt: datetime = JETZT
+        self.geraete: dict[str, dict[str, Any]] = {}
 
     def set(self, entity: str, state: str, **attrs: Any) -> "FakeHass":
         self.states[entity] = (state, attrs)
         return self
+
+    def seit(self, entity: str, last_changed: datetime) -> "FakeHass":
+        """``last_changed`` einer Entität setzen (Standard: ``jetzt``)."""
+        self.geaendert[entity] = last_changed
+        return self
+
+    def geraet(self, device_id: str, **attrs: Any) -> "FakeHass":
+        """Eintrag im Geräteregister, z. B. ``name`` und ``name_by_user``."""
+        self.geraete[device_id] = attrs
+        return self
+
+    def zustand(self, entity: str) -> FakeState | None:
+        if entity not in self.states:
+            return None
+        state, attrs = self.states[entity]
+        return FakeState(entity, state, attrs, self.geaendert.get(entity, self.jetzt))
 
     # --- HA-Funktionen -------------------------------------------------
     def fn_states(self, entity: str) -> str:
@@ -143,6 +243,10 @@ class FakeHass:
     def fn_has_value(self, entity: str) -> bool:
         """HA: Entität existiert und ist weder ``unavailable`` noch ``unknown``."""
         return entity in self.states and self.states[entity][0] not in ("unavailable", "unknown")
+
+    def fn_device_attr(self, device_id: str, attr: str) -> Any:
+        """HA: ``None`` für eine unbekannte Geräte-ID oder ein unbekanntes Attribut."""
+        return self.geraete.get(device_id, {}).get(attr)
 
 
 # --------------------------------------------------------------------------
@@ -166,6 +270,66 @@ def ha_clamp(value: Any, min_value: Any, max_value: Any) -> float:
     return max(float(min_value), min(float(max_value), float(value)))
 
 
+def ha_int(value: Any, default: Any = _KEIN_STANDARD, base: int = 10) -> Any:
+    """``int`` wie in HA (``forgiving_int_filter``): Jinjas ``do_int`` mit
+    Standardwert; ohne Standardwert ist eine unbrauchbare Eingabe ein Fehler.
+    Jinja selbst gäbe still 0 zurück."""
+    ergebnis = do_int(value, default=default, base=base)
+    if ergebnis is _KEIN_STANDARD:
+        raise ValueError(f"int got invalid input '{value}' and no default was specified")
+    return ergebnis
+
+
+def ha_is_number(value: Any) -> bool:
+    """``is_number`` wie in HA: als Zahl lesbar und endlich (nan, inf: falsch)."""
+    try:
+        zahl = float(value)
+    except (ValueError, TypeError):
+        return False
+    return math.isfinite(zahl)
+
+
+def ha_as_timestamp(value: Any, default: Any = _KEIN_STANDARD) -> Any:
+    """``as_timestamp`` wie in HA: ``datetime`` oder ISO-Text → Sekunden."""
+    try:
+        if isinstance(value, datetime):
+            return value.timestamp()
+        return datetime.fromisoformat(str(value)).timestamp()
+    except (ValueError, TypeError):
+        if default is _KEIN_STANDARD:
+            raise ValueError(f"as_timestamp got invalid input '{value}' and no default was specified")
+        return default
+
+
+# Typografische Anführungszeichen, die unidecode zu "'" umschreibt; python-slugify
+# entfernt "'" nach der Umschrift („remove generated quotes“).
+_UMSCHRIFT = {"\u2019": "'", "\u2018": "'", "ß": "ss", "ẞ": "SS"}
+
+
+def ha_slugify(text: Any, separator: str = "_") -> str:
+    """``slugify`` wie in HA (``util/__init__.py`` → python-slugify), nachgebaut.
+
+    Schritte wie python-slugify: ASCII-"'" → Trenner; Umschrift (hier nur NFKD
+    ohne Akzente, ß → ss, typografische Apostrophe); klein schreiben; die
+    erzeugten "'" entfernen; alles außer a-z0-9 → Trenner; doppelte Trenner
+    zusammenfassen, Ränder weg.
+
+    Bewusst NICHT nachgebaut (docs/ENTWURF.md 4.4): die übrige Umschrift von
+    unidecode (z. B. Ø, æ, ł), HAs ``unknown`` bei leerem Ergebnis und das
+    Entfernen des Kommas zwischen Ziffern (NUMBERS_PATTERN: „Pixel 1,5“ wird in
+    HA ``pixel_15``, hier ``pixel_1_5``). Für
+    solche Namen sagt dieser Nachbau nichts; maßgeblich ist der Live-Test (L5).
+    """
+    s = re.sub(r"'+", "-", str(text))
+    s = "".join(_UMSCHRIFT.get(z, z) for z in s)
+    s = "".join(z for z in unicodedata.normalize("NFKD", s) if not unicodedata.combining(z))
+    s = s.lower()
+    s = re.sub(r"'+", "", s)
+    s = re.sub(r"[^-a-z0-9]+", "-", s)
+    s = re.sub(r"-{2,}", "-", s).strip("-")
+    return s.replace("-", separator)
+
+
 def make_env(hass: FakeHass) -> Environment:
     env = Environment(undefined=StrictUndefined)
     # sin/cos/acos absichtlich OHNE Standardwert (HA kennt einen): acos(x, 0)
@@ -179,19 +343,26 @@ def make_env(hass: FakeHass) -> Environment:
         "acos": lambda x: math.acos(float(x)),
         "clamp": ha_clamp,
         "float": ha_float,
+        "int": ha_int,
+        "is_number": ha_is_number,
+        "as_timestamp": ha_as_timestamp,
+        "slugify": ha_slugify,
     }
     env.filters.update(mathe)
     env.globals.update(mathe)
     env.globals.update(
         pi=math.pi,
-        states=hass.fn_states,
+        states=_States(hass),
         state_attr=hass.fn_state_attr,
         is_state=hass.fn_is_state,
         has_value=hass.fn_has_value,
+        device_attr=hass.fn_device_attr,
+        now=lambda: hass.jetzt,
     )
     env.filters["has_value"] = hass.fn_has_value
     env.tests["is_state"] = hass.fn_is_state
     env.tests["has_value"] = hass.fn_has_value
+    env.tests["is_number"] = ha_is_number
     return env
 
 

@@ -18,6 +18,7 @@
         - person.beispiel_1
       empfaenger:
         - 0123456789abcdef0123456789abcdef
+      wetter: weather.beispiel
       regen_helfer: input_datetime.beispiel_letzte_regenmeldung
 
 # Dachfenster offen – Warnung, vollständig

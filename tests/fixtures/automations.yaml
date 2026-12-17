@@ -11,7 +11,7 @@
 - id: beispiel_warnung_minimal
   alias: Dachfenster offen – Warnung (minimal)
   use_blueprint:
-    path: dachfenster/dachfenster_offen_warnung.yaml
+    path: dachfenster/gibt_es_nicht.yaml
     input:
       fensterkontakt: binary_sensor.beispiel_dachfenster
       personen:

@@ -20,6 +20,30 @@ Blueprint, Verhalten ohne Sonnenstand) und Belege: Skill `sonnengeometrie`, Absc
 
 _Helligkeit aus PV (4.2) folgt in Etappe 4._
 
+## Logik: Dachfenster offen – Warnung (4.4)
+
+Verbindlich ist `docs/ENTWURF.md` 4.4; hier nur, wie der Blueprint es umsetzt.
+
+- **Auslöser** mit `id`: `weg` (Person verlässt `home`, nicht nach `unknown`/`unavailable`),
+  `abend` (Uhrzeit), `dwd` (State-Trigger ohne `to`/`from`, sieht auch Attributänderungen),
+  `regen` (`time_pattern`, Auswahl `/5` … `/30`), `lange` (Template-Trigger mit `now()` und
+  `last_changed`), `zu` (Kontakt `to: "off"`).
+- **Variablen** werden beim Start jedes Laufs der Reihe nach berechnet; spätere sehen frühere
+  (`helpers/script_variables.py`): `stufe`, `minuten_seit`, `tag`, `dienste`, `dwd` (Stufe der
+  gewählten Arten vor und nach der Änderung, Name der höchsten Warnung), `melden`,
+  `regen_noch_nicht_gemeldet`, `titel`, `text`.
+- **Stufe zweimal:** im Template-Trigger (dort gibt es nur die `trigger_variables`, also nur
+  `!input`) und in der Variable `stufe`. `test_trigger_und_variable_rechnen_gleich` prüft, dass
+  beide auf einem Raster aus Winkeln und Zeiten gleich entscheiden.
+- **Ablauf:** ein `choose` mit drei Zweigen (Löschen, Regenprüfung, übrige Anlässe).
+  Abgebrochen wird nur über die Bedingungen von `choose` und `if`, nicht über `condition`-Schritte
+  in verschachtelten Abläufen. Jeder Warnzweig prüft den Kontakt direkt vor dem Senden noch
+  einmal. Der Block zum Senden steht zweimal und ohne YAML-Anker (ein Anker nur mit Beleg, dass
+  HA ihn beim Laden und beim Import auflöst); `test_warnung_sende_bloecke_gleich` hält beide
+  gleich.
+- **Dienstname:** `notify.` + `slugify('mobile_app_' ~ device_attr(id, 'name'))`; Geräte ohne
+  Eintrag im Register werden übersprungen.
+
 ## Testaufbau
 
 - Die Tests lesen die Jinja-Vorlagen direkt aus den Blueprint-Dateien (`tests/conftest.py`), keine
@@ -30,13 +54,33 @@ _Helligkeit aus PV (4.2) folgt in Etappe 4._
   prüft den Nachbau selbst.
 - `conftest.py::blueprint_variablen` löst den Abschnitt `variables:` eines Blueprints auf wie
   HA (`!input` → Wert der Eingabe, sonst Standardwert, sonst Fehler wie `MissingInput`).
+  Template-Variablen rendert es der Reihe nach mit dem Kontext (z. B. `trigger`) und den
+  früheren Variablen; `trigger_variablen` löst `trigger_variables:` auf (nur `!input`).
+- Für Automations-Blueprints (Etappe 6) zusätzlich nachgebaut, je mit Test in `TestNachbau`:
+  Zustandsobjekte `states['x']` mit `state`, `attributes`, `last_changed`, `name` (fehlende
+  Entität → `None`), festes `now()` mit Zeitzone (`conftest.JETZT`), `as_timestamp`,
+  `is_number` (lehnt `nan`/`inf` ab), `int` wie in HA (ohne Standardwert ein Fehler),
+  `device_attr` aus einer Gerätetabelle (unbekannt → `None`) und `slugify`. Der
+  `slugify`-Nachbau folgt den Schritten von python-slugify ohne neue Abhängigkeit und deckt nur
+  ab, was der Dienstname braucht; die übrige Umschrift von unidecode (Ø, æ, ł), `unknown` bei
+  leerem Ergebnis und das Entfernen des Kommas zwischen Ziffern („Pixel 1,5“ → in HA
+  `pixel_15`) sind bewusst nicht nachgebaut. Die Testfälle „Jörg’s Handy“, „Jörg's Handy“
+  und „Straße“ sind live bestätigt (ENTWURF 8, L5). Die Antwort von `weather.get_forecasts`
+  ist ein Wörterbuch in der Form aus L7.
 - `tests/test_struktur.py`: Versionskopf, Release-Kette, eindeutige Dateinamen, nur `.yaml`
   unter `blueprints/`, Kopfdaten und `min_version`, jede Eingabe deklariert und benutzt, eine
   Entität je Template-Blueprint, Eingaben und Sensor-Optionen je Blueprint; CI-Fixtures: nur
   erlaubte Schlüssel, `use_blueprint`-Pfad vorhanden, nur echte Eingaben, Pflichteingaben
   belegt, je Template-Blueprint eine minimale und eine vollständige Instanz; Zugangsdaten.
 - `tests/test_vorlagen.py`: je Blueprint eine Klasse, die Zustand, Attribute und
-  `availability` aus der Blueprint-Datei rendert.
+  `availability` aus der Blueprint-Datei rendert; bei der Warnung die Variablen, den
+  Template-Trigger und die Bedingungen der Regenprüfung.
+- `tests/test_struktur.py`, Warnung: Schlüssel, Pflicht und Startwerte der Eingaben, Abschnitte
+  (zugeklappt nur DWD und Winkel, dort jede Eingabe mit Startwert), Selektoren, DWD-Tabelle gegen
+  ENTWURF 4.4, `mode`, `min_version`, `trigger_variables` nur `!input`, jeder Auslöser genau,
+  erneute Kontaktprüfung vor jedem Senden, beide Sendeblöcke gleich, kein YAML-Anker; je
+  Automations-Blueprint eine minimale und eine vollständige Instanz in
+  `tests/fixtures/automations.yaml`.
 - `tests/test_deploy.py`: `scripts/ha_deploy.py` ohne Netz.
 - `tests/test_bilder.py`: Jedes Zeichenskript läuft mit `--ziel` in eine temporäre Datei; das
   Ergebnis muss Byte für Byte der eingecheckten SVG unter `docs/bilder/` entsprechen. Die
@@ -152,6 +196,43 @@ geprüft, ob die Tests anschlagen.
 | Doku | Erkennung nimmt Aktionen nicht aus (`cover.set_cover_position` gilt als Entität) | `test_skript_ohne_konkrete_entitaets_id`, `TestErkennung::test_selektor_und_aktion_sind_keine_entitaets_id` |
 | Doku | Erkennung zählt jedes bloße `cover` (`domain: cover` schlägt an) | `test_skript_ohne_konkrete_entitaets_id`, `TestErkennung::test_selektor_und_aktion_sind_keine_entitaets_id`, `TestErkennung::test_entitaets_id_wird_gefunden` |
 | Doku | Erkennung findet gar nichts | `TestErkennung::test_entitaets_id_wird_gefunden` |
+| 6 | Warnung: Summe statt Maximum der Regenmengen | `test_regen_maximum_der_ersten_stunden` |
+| 6 | Warnung: Regen `>` statt `>=` Schwelle | `test_regen_maximum_der_ersten_stunden`, `test_schwelle` |
+| 6 | Warnung: `regen_stunden` nicht beachtet | `test_regen_maximum_der_ersten_stunden` |
+| 6 | Warnung: in der Variable `stufe` „kleine Öffnung“ vor „ganz offen“ | `test_ueberlappung_ganz_offen_gewinnt`, `test_trigger_und_variable_rechnen_gleich` |
+| 6 | Warnung: Template-Trigger ohne `m > 0` (Zeit 0 schaltet nicht ab) | `test_zeit_null_schaltet_ab` |
+| 6 | Warnung: Template-Trigger ohne `is_state(kontakt, 'on')` | `test_lange_nur_bei_offenem_kontakt`, `test_lange_kontakt_als_entitaet_fehlt`, `test_warnung_ausloeser` |
+| 6 | Warnung: Template-Trigger nimmt für „kleine Öffnung“ `minuten_offen` | `test_lange_je_stufe`, `test_kleine_oeffnung_kuerzer_meldet_frueher`, `test_zeit_null_schaltet_ab`, `test_trigger_und_variable_rechnen_gleich` |
+| 6 | Warnung: Template-Trigger meldet erst ab der größeren Zeit | `test_lange_je_stufe`, `test_lange_ohne_winkelsensor_grenze`, `test_kleine_oeffnung_kuerzer_meldet_frueher`, `test_zeit_null_schaltet_ab`, `test_trigger_und_variable_rechnen_gleich` |
+| 6 | Warnung: Betrag des Winkels fehlt in der Variable | `test_stufe_mit_startwerten`, `test_trigger_und_variable_rechnen_gleich` |
+| 6 | Warnung: Regen-Helfer `<=` statt `<` | `test_regen_helfer_gegen_oeffnung` |
+| 6 | Warnung: Helfer ohne `timestamp` meldet nicht | `test_regen_helfer_ohne_timestamp_meldet` |
+| 6 | Warnung: DWD aus `unknown`/`unavailable`/`None` zählt nicht als Anstieg | `test_aus_unbekannt_zaehlt_als_null` |
+| 6 | Warnung: DWD filtert die Warnart nicht | `test_hoechste_stufe_der_gewaehlten_arten`, `test_nicht_gewaehlte_art_meldet_nicht`, `test_gewitter_dazu_bei_gleichem_zustand`, `test_keine_warnart_gewaehlt_meldet_nie` |
+| 6 | Warnung: DWD nimmt bei Gleichstand den letzten Namen | `test_gleichstand_kleinstes_n` |
+| 6 | Warnung: DWD vergleicht den Zustand des Sensors statt der gewählten Arten | `test_aus_unbekannt_zaehlt_als_null`, `test_gewitter_dazu_bei_gleichem_zustand`, `test_nicht_gewaehlte_art_meldet_nicht`, `test_keine_warnart_gewaehlt_meldet_nie`, `test_ziel_fehlt_oder_unavailable` |
+| 6 | Warnung: Minuten gerundet statt abgerundet | `test_minuten_abgerundet` |
+| 6 | Warnung: `tag` mit Präfix | `test_tag_ist_kontakt_ohne_punkt` |
+| 6 | Warnung: Dienstname aus `name_by_user` | `test_dienst_aus_dem_geraetenamen_nicht_name_by_user` und 2 weitere |
+| 6 | Warnung: gelöschtes Gerät nicht übersprungen | `test_mehrere_geraete_und_geloeschtes_wird_uebersprungen` |
+| 6 | Warnung: Weggehen ohne „keine Person mehr home“ | `test_eine_von_zwei_geht_keine_meldung` |
+| 6 | Warnung: Weggehen ohne `not_to`; DWD-Trigger mit `to`; Schließen-Trigger mit `from` (je einzeln) | `test_warnung_ausloeser` |
+| 6 | Warnung: Kontakt vor dem Senden nicht neu geprüft | `test_warnung_vor_jedem_senden_kontakt_neu_geprueft` |
+| 6 | Warnung: Sendeblöcke ungleich (`priority: normal` in einem) | `test_warnung_sende_bloecke_gleich` |
+| 6 | Warnung: Helfer vor dem Senden gesetzt | `test_warnung_loeschen_und_regen_helfer`, `test_warnung_vor_jedem_senden_kontakt_neu_geprueft` |
+| 6 | Warnung: Abschnitt `winkel` nicht zugeklappt | `test_warnung_abschnitte` |
+| 6 | Warnung: `regen_schwelle` ab 0 | `test_warnung_regenschwelle_nicht_null`, `test_warnung_selektoren` |
+| 6 | Warnung: Klammer „(kleine Öffnung)“ fehlt | `test_abend_mit_und_ohne_stufe`, `test_regen_text_und_titel` |
+| 6 | Warnung: Bedingung `{{ melden }}` im Warnzweig entfernt – **erst nicht erkannt** (Befund `test-manager`), Bedingungslisten jetzt genau verglichen | `test_warnung_vor_jedem_senden_kontakt_neu_geprueft` |
+| 6 | Warnung: Regenzweig prüft den Kontakt auf `off` – **erst nicht erkannt** (Befund `test-manager`), Test nachgeschärft | `test_warnung_vor_jedem_senden_kontakt_neu_geprueft` |
+| 6 | Warnung: Klammer fehlt beim Weggehen bzw. bei DWD – **erst nicht erkannt** (Befund `test-manager`), Tests ergänzt | `test_weggehen_mit_stufe`, `test_dwd_text_mit_stufe` |
+| 6 | Warnung: Name aus `from_state` statt `to_state` – **erst nicht erkannt** (Befund `test-manager`), Test nachgeschärft | `test_die_letzte_geht_meldung` und 2 weitere |
+| 6 | Warnung: DWD ohne Prüfung auf `unknown`/`unavailable` – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_ziel_unavailable_mit_alten_attributen` |
+| 6 | Warnung: `minuten_seit` bzw. `regen_noch_nicht_gemeldet` ohne Schutz vor fehlendem Kontakt – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_kontakt_fehlt_kein_fehler` |
+| 6 | Nachbau `slugify` ohne typografischen Apostroph | `TestNachbau::test_slugify`, `test_mehrere_geraete_und_geloeschtes_wird_uebersprungen` |
+| 6 | Nachbau `is_number` ohne Prüfung auf endlich | `TestNachbau::test_is_number` |
+| 6 | Nachbau `int` liefert still 0 (wie Jinja) | `TestNachbau::test_int_wie_in_ha` |
+| 6 | Nachbau `states[...]` wirft für eine fehlende Entität | `TestNachbau::test_states_als_objekt_und_als_text` |
 
 ## Workflows
 

@@ -746,11 +746,12 @@ bricht nichts.
   HA-Testgerüst wäre eine neue Abhängigkeit.
 - CI-Fixture (`tests/fixtures/automations.yaml`): erfundene Geräte-ID für die Empfänger und
   erfundene Entitäts-ID für den Regen-Helfer (kein `input_datetime:` in
-  `tests/fixtures/configuration.yaml`). Minimalinstanz mit den fünf Pflichteingaben. Der CI-Lauf
-  zeigt, ob HA die Instanz damit ohne Warnung lädt (`check_config` sucht vermutlich nicht, ob
-  Entitäten und Geräte existieren), ob ein State-Trigger mit `entity_id: []` lädt und ob der
-  leere Startwert des Winkelsensors im Entitäts-Selektor angenommen wird. `min_version` selbst
-  kann der CI-Lauf mit aktuellem HA nicht prüfen.
+  `tests/fixtures/configuration.yaml`). Minimalinstanz mit den fünf Pflichteingaben. Der HA-Job der CI
+  wird bei Fehlern einer Automations-Instanz nicht rot (Gegenprobe PR #12, 6.1); ob die Instanzen
+  sauber laden, zeigt nur das Log des Jobs (keine Zeile `ERROR:`; im Endstand von PR #12
+  belegt: Erfundene Entitäten und Geräte, `entity_id: []` und der leere Startwert des
+  Winkelsensors ergeben keine Meldung). `min_version` selbst kann der CI-Lauf mit aktuellem HA
+  nicht prüfen.
 
 **Bewusst nicht aus CA v2 übernommen**
 
@@ -866,9 +867,16 @@ Integrationen sind in `check_config` nur Warnungen; deshalb läuft die Prüfung 
 Abschnitt 5): **falscher `path` → rot** und **unbekannter Schlüssel in einer Instanz → grün**
 (nur die Tests rot) sind belegt; dass eine fehlende Pflichteingabe ebenso rot wird, folgt nur
 aus dem Quelltext (nicht gegengeprüft).
-Bei Automations-Blueprints ist es nach dem Quelltext vermutlich ähnlich
-(Annahme, Gegenprobe in Etappe 6). Vorlagen wertet `check_config` gar nicht aus. Die eigentliche
-Sicherung sind deshalb die Tests (`tests/test_struktur.py`, `tests/test_vorlagen.py`).
+Bei Automations-Blueprints wird der Job **nie** rot, auch nicht mit `--fail-on-warnings`
+(Gegenprobe in PR #12 am 17.12.2026, HA 2026.12.2, je Commit und Revert): Eine fehlende
+Pflichteingabe (Lauf 50115195730) und ein falscher `path` (Läufe 50115648023 und 50115649983)
+ließen den HA-Job grün, nur die Tests wurden rot. `check_config` schreibt dann nur
+`ERROR:homeassistant.components.automation:Failed to generate automation from blueprint: Missing
+input wetter` bzw. `… Failed to load blueprint: Unable to find dachfenster/gibt_es_nicht.yaml`
+ins Log und endet mit 0; die Automation validiert mit `raise_on_errors=False` (Skill
+`sonnengeometrie` Abschnitt 5). Der Endstand (Lauf 50115959355) hat im Log des HA-Jobs keine
+Zeile mit ERROR, WARNING oder CRITICAL. Vorlagen wertet `check_config` gar nicht aus. Die
+eigentliche Sicherung sind deshalb die Tests (`tests/test_struktur.py`, `tests/test_vorlagen.py`).
 
 `frenck/action-home-assistant@v1` reicht `--fail-on-warnings` nicht durch. Der Job macht deshalb
 selbst, was die Action macht: `secrets.yaml` nach `ha/` kopieren, Image ziehen, mit
@@ -1297,9 +1305,9 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
     zurückmelden.
   - Instanz mit `dwd_warnstufe: []` (State-Trigger ohne Entität) und leerem `winkelsensor`: lädt
     laut Quelltext fehlerfrei (`config_validation.py` `_entity_ids`, `helpers/event.py`;
-    Startwerte prüft HA nicht gegen den Selektor; Befund `ha-experte` 17.12.2026). Der CI-Lauf
-    beweist es nicht (`check_config` meldet Fehler einer Automation vermutlich nicht, Skill
-    `sonnengeometrie` Abschnitt 5); live bestätigen.
+    Startwerte prüft HA nicht gegen den Selektor; Befund `ha-experte` 17.12.2026). Im Log des
+    HA-Jobs von PR #12 (Lauf 50115959355) keine Meldung; den Exit-Code beeinflussen solche
+    Fehler aber nicht (6.1). Live bestätigen.
   - Live-Test in Etappe 6: Automationen neu laden, während das Fenster offen ist und die lange
     Öffnung noch nicht erreicht ist. Erwartet: Die Meldung kommt pünktlich und nur einmal.
   - ~~Live-Tests L1–L4~~ erledigt am 09.12.2026, Ergebnisse in Abschnitt 2 und 4.4: Kontakt

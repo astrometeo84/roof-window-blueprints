@@ -112,8 +112,10 @@ Verbindlich ist `docs/ENTWURF.md` 4.4; hier nur, wie der Blueprint es umsetzt.
   Schlüssel) verwirft HA, die CI bleibt grün, nur eine Meldung im Log – belegt (Gegenprobe
   PR #3). Ladefehler werden erst durch `--fail-on-warnings` rot – für einen falschen `path`
   belegt (Gegenprobe PR #3), für eine fehlende Pflichteingabe nur laut Quelltext (Skill
-  `sonnengeometrie`, Abschnitt 5). Bei Automations-Blueprints vermutlich ähnlich (Gegenprobe in
-  Etappe 6). Vorlagen wertet `check_config` gar nicht aus; ob der Nachbau
+  `sonnengeometrie`, Abschnitt 5). Bei Automations-Blueprints wird der HA-Job **nie** rot, auch nicht bei
+  fehlender Pflichteingabe oder falschem `path`; HA schreibt nur `ERROR:` ins Log – belegt
+  (Gegenprobe PR #12, Läufe 50115195730, 50115648023, 50115649983; Skill `sonnengeometrie`,
+  Abschnitt 5). Vorlagen wertet `check_config` gar nicht aus; ob der Nachbau
   in `conftest.py` zu HA passt, zeigt nur das echte HA. Die Tests sind die eigentliche Sicherung.
 
 ## Taugen die Tests etwas?
@@ -229,6 +231,8 @@ geprüft, ob die Tests anschlagen.
 | 6 | Warnung: Name aus `from_state` statt `to_state` – **erst nicht erkannt** (Befund `test-manager`), Test nachgeschärft | `test_die_letzte_geht_meldung` und 2 weitere |
 | 6 | Warnung: DWD ohne Prüfung auf `unknown`/`unavailable` – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_ziel_unavailable_mit_alten_attributen` |
 | 6 | Warnung: `minuten_seit` bzw. `regen_noch_nicht_gemeldet` ohne Schutz vor fehlendem Kontakt – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_kontakt_fehlt_kein_fehler` |
+| 6 | CI, PR #12: Pflichteingabe `wetter` in der minimalen Automations-Instanz entfernt (Commit + Revert) – **vom HA-Job nicht erkannt** (grün, nur `ERROR` im Log) | nur `test_fixture_automation_instanzen_passen_zum_blueprint`, `test_fixture_je_automation_blueprint_minimal_und_vollstaendig` |
+| 6 | CI, PR #12: falscher `path` in der Automations-Fixture (Commit + Revert) – **vom HA-Job nicht erkannt** (grün, nur `ERROR` im Log) | nur `test_fixture_automation_instanzen_passen_zum_blueprint`, `test_fixture_je_automation_blueprint_minimal_und_vollstaendig` |
 | 6 | Nachbau `slugify` ohne typografischen Apostroph | `TestNachbau::test_slugify`, `test_mehrere_geraete_und_geloeschtes_wird_uebersprungen` |
 | 6 | Nachbau `is_number` ohne Prüfung auf endlich | `TestNachbau::test_is_number` |
 | 6 | Nachbau `int` liefert still 0 (wie Jinja) | `TestNachbau::test_int_wie_in_ha` |

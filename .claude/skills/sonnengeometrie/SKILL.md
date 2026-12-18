@@ -257,12 +257,24 @@ Zusage für ältere Versionen.
   Schlüssel **innerhalb** von `use_blueprint:` (`InvalidBlueprintInputs`). Still **grün ohne
   jede Meldung**, Sensor trotzdem angelegt: unbekannter Eingabename unter `input:` und Werte
   außerhalb des Selektors – HA prüft beides bei YAML-Instanzen nicht.
-- **Automations-Blueprints – Annahme, noch nicht gegengeprüft.** Laut Quelltext-Auszug
-  validiert `components/automation/config.py` mit `raise_on_errors=False`: Blueprint- und
-  Schemafehler werden nur protokolliert, die Automation bleibt mit Status `FAILED_BLUEPRINT`
-  bzw. `FAILED_SCHEMA` erhalten, `check_config` sieht nichts. Gegenprobe mit dem ersten
-  Automations-Blueprint (Etappe 6): absichtlich falsche Eingabe in
-  `tests/fixtures/automations.yaml`, CI-Ergebnis hier nachtragen.
+- **Automations-Blueprints: Der HA-Job wird nie rot – belegt (Gegenprobe PR #12, 17.12.2026,
+  HA 2026.12.2).** Laut Quelltext validiert `components/automation/config.py` mit
+  `raise_on_errors=False`: Blueprint- und Schemafehler werden nur protokolliert, die Automation
+  bleibt mit Status `FAILED_BLUEPRINT` bzw. `FAILED_SCHEMA` erhalten. Je ein Commit mit
+  kaputter `tests/fixtures/automations.yaml`, danach per Revert zurückgenommen:
+  1. **Fehlende Pflichteingabe** (`wetter` in der minimalen Instanz entfernt), Lauf 50115195730:
+     HA-Job **grün**, Exit-Code 0, obwohl `--fail-on-warnings`. Im Log:
+     „ERROR:homeassistant.components.automation:Failed to generate automation from blueprint:
+     Missing input wetter“. Rot nur die Tests.
+  2. **Falscher `path`** (`dachfenster/gibt_es_nicht.yaml`), Läufe 50115648023 und 50115649983:
+     HA-Job **grün**. Im Log: „… Failed to generate automation from blueprint: Failed to load
+     blueprint: Unable to find dachfenster/gibt_es_nicht.yaml“. Rot nur die Tests.
+  Anders als bei Template-Blueprints (falscher `path` → rot) sind solche Fehler bei
+  Automationen nicht einmal Warnungen. Endstand (Lauf 50115959355): Im Log des HA-Jobs keine
+  Zeile mit ERROR, WARNING oder CRITICAL. Die Sicherung sind die Tests
+  (`test_fixture_automation_instanzen_passen_zum_blueprint`,
+  `test_fixture_je_automation_blueprint_minimal_und_vollstaendig`). Das Log selbst zu prüfen
+  (`grep '^ERROR:'`) wäre eine Änderung am Workflow und ist offen (Entscheidung Nutzer).
 - **`template.reload` lädt geänderte Blueprint-Dateien neu – belegt im Quelltext.** Der
   Reload-Dienst leert zuerst den Blueprint-Zwischenspeicher:
   `await async_get_blueprints(hass).async_reset_cache()` (`components/template/services.py`),

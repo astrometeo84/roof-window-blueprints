@@ -4,8 +4,13 @@
 #
 # Alle Entitäts- und Geräte-IDs sind erfunden. Die Entitäten gibt es in der
 # Test-Konfiguration nicht (kein input_datetime: in configuration.yaml);
-# check_config prüft bei Automationen laut Quelltext nicht, ob sie existieren
-# (Skill sonnengeometrie, Abschnitt 5; Gegenprobe in Etappe 6).
+# check_config prüft bei Automationen nicht, ob sie existieren.
+#
+# Achtung: Fehler einer Instanz hier (fehlende Pflichteingabe, falscher path)
+# machen den HA-Job NICHT rot, auch nicht mit --fail-on-warnings; HA schreibt
+# nur "ERROR: ... Failed to generate automation from blueprint" ins Log
+# (Gegenprobe PR #12, 17.12.2026; Skill sonnengeometrie, Abschnitt 5). Die
+# Sicherung sind die Fixture-Tests in tests/test_struktur.py.
 
 # Dachfenster offen – Warnung, minimal
 - id: beispiel_warnung_minimal

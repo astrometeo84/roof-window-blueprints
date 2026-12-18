@@ -233,6 +233,7 @@ geprüft, ob die Tests anschlagen.
 | 6 | Warnung: `minuten_seit` bzw. `regen_noch_nicht_gemeldet` ohne Schutz vor fehlendem Kontakt – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_kontakt_fehlt_kein_fehler` |
 | 6 | CI, PR #12: Pflichteingabe `wetter` in der minimalen Automations-Instanz entfernt (Commit + Revert) – **vom HA-Job nicht erkannt** (grün, nur `ERROR` im Log) | nur `test_fixture_automation_instanzen_passen_zum_blueprint`, `test_fixture_je_automation_blueprint_minimal_und_vollstaendig` |
 | 6 | CI, PR #12: falscher `path` in der Automations-Fixture (Commit + Revert) – **vom HA-Job nicht erkannt** (grün, nur `ERROR` im Log) | nur `test_fixture_automation_instanzen_passen_zum_blueprint`, `test_fixture_je_automation_blueprint_minimal_und_vollstaendig` |
+| 6 | Warnung: zusätzliche Bedingung `{{ false }}` in der `if`-Liste der Regenprüfung – **erst nicht erkannt** (Hinweis `test-manager`, zweite Prüfung), Test nachgeschärft | `test_warnung_vor_jedem_senden_kontakt_neu_geprueft` |
 | 6 | Nachbau `slugify` ohne typografischen Apostroph | `TestNachbau::test_slugify`, `test_mehrere_geraete_und_geloeschtes_wird_uebersprungen` |
 | 6 | Nachbau `is_number` ohne Prüfung auf endlich | `TestNachbau::test_is_number` |
 | 6 | Nachbau `int` liefert still 0 (wie Jinja) | `TestNachbau::test_int_wie_in_ha` |

@@ -717,7 +717,16 @@ def test_warnung_vor_jedem_senden_kontakt_neu_geprueft(warnung):
     ]
     pruefung = regen["sequence"][1]
     assert regen["sequence"][0]["action"] == "weather.get_forecasts"
-    assert _kontakt_offen(pruefung["if"][-1]), "nach der Vorhersage, direkt vor dem Senden"
+    # Genau zwei Bedingungen (Hinweis test-manager): Eine zusätzliche dazwischen fiele
+    # sonst nicht auf. Die Regen-Vorlage selbst rendert test_vorlagen.py (_regen_ja);
+    # hier nur ihr Rahmen, damit der Test keine Kopie der Vorlage enthält.
+    assert set(pruefung) == {"if", "then"}, "kein else"
+    regen_angesagt, kontakt = pruefung["if"]
+    assert set(regen_angesagt) == {"alias", "condition", "value_template"}
+    assert (regen_angesagt["alias"], regen_angesagt["condition"]) == ("Regen angesagt", "template")
+    assert kontakt == {"alias": "Fenster noch offen", "condition": "state",
+                       "entity_id": KONTAKT_INPUT, "state": "on"}, \
+        "nach der Vorhersage, direkt vor dem Senden"
     assert pruefung["then"][0] in _sende_bloecke(warnung)
     andere = zweige["Weggehen, Abend, DWD, lange Öffnung"]
     assert andere["conditions"] == [

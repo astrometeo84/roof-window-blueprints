@@ -12,8 +12,9 @@ Home-Assistant-Blueprints rund um ein Dachfenster (roof window, skylight) mit So
 - **Dachfenster offen – Warnung** (Automations-Blueprint): Meldung bei Regen, beim Weggehen, am Abend
   und bei Wetterwarnungen, solange das Fenster offen ist.
 
-> **Stand:** im Aufbau. Fertig ist „Fläche – Sonneneinfall“; die übrigen Punkte der Liste
-> beschreiben das Ziel (`docs/ENTWURF.md`). Noch ist kein Release veröffentlicht.
+> **Stand:** im Aufbau. Fertig sind „Fläche – Sonneneinfall“ und „Dachfenster offen – Warnung“;
+> die übrigen Punkte der Liste beschreiben das Ziel (`docs/ENTWURF.md`). Noch ist kein Release
+> veröffentlicht.
 
 ![Skizze: Ausrichtung, Neigung, Einfallswinkel, Helligkeit aus der PV und Maße des Raums](docs/bilder/dachfenster-geometrie.svg)
 
@@ -25,13 +26,20 @@ GitHub-URL der Datei auf `main` nach Home Assistant; den vorgeschlagenen Pfad
 `template:` mit `use_blueprint:`. Ablauf, Aktualisieren (erneut importieren) und Beispiele in
 [`docs/anleitung.md`](docs/anleitung.md). Normaler Weg ist der Import von `main`; am
 [GitHub-Release](../../releases) hängen die Blueprint-Dateien zusätzlich, unverändert mit
-Kommentaren und Versionszeile, für einen festen Stand. Automations-Blueprints folgen.
+Kommentaren und Versionszeile, für einen festen Stand.
+
+Automations-Blueprints (Dachfenster offen – Warnung) kommen ebenso über „Blueprint
+importieren“; danach in der Liste der Blueprints „Automation erstellen“ und die Eingaben in der
+Oberfläche ausfüllen.
 
 ## Voraussetzungen
 
 - Home Assistant (Mindestversion steht in jedem Blueprint unter `homeassistant: min_version`)
 - Sun-Integration (Sonnenstand)
 - für die Helligkeit: ein Leistungssensor der PV-Module **dieser** Dachfläche (DC-Seite)
+- für die Warnung: Fensterkontakt, Companion-App auf den Empfänger-Geräten, eine Wetter-Entität
+  mit stündlicher Vorhersage (z. B. Met.no), ein Helfer `input_datetime` mit Datum und Uhrzeit;
+  optional DWD-Warnwetter und ein Winkelsensor
 
 ## Mitmachen
 

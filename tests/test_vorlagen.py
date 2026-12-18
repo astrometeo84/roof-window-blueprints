@@ -9,18 +9,23 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import timedelta
 
 import pytest
 
 from conftest import (
     BLUEPRINT_ORDNER,
+    JETZT,
     FakeHass,
+    FakeState,
     all_inputs,
     blueprint_variablen,
+    ha_slugify,
     input_default,
     load_blueprint,
     native,
     render,
+    trigger_variablen,
 )
 
 SONNENEINFALL = BLUEPRINT_ORDNER / "template" / "dachfenster" / "flaeche_sonneneinfall.yaml"
@@ -78,6 +83,95 @@ class TestNachbau:
 
     def test_pi(self, hass):
         assert render("{{ pi }}", hass) == pytest.approx(math.pi)
+
+    # --- Nachbau für Automations-Blueprints (Etappe 6) --------------------
+    def test_states_als_objekt_und_als_text(self):
+        """HA: ``AllStates.__getitem__ = __getattr__``; volle ID ohne Zustand → None
+        (helpers/template/states.py)."""
+        seit = JETZT - timedelta(minutes=3)
+        h = FakeHass().set("binary_sensor.f", "on", friendly_name="Fenster").seit("binary_sensor.f", seit)
+        assert render("{{ states('binary_sensor.f') }}", h) == "on"
+        assert render("{{ states['binary_sensor.f'].state }}", h) == "on"
+        assert render("{{ states['binary_sensor.f'].name }}", h) == "Fenster"
+        assert render("{{ states['binary_sensor.f'].last_changed == t }}", h, t=seit) is True
+        assert render("{{ states['binary_sensor.fehlt'] is none }}", h) is True
+        assert render("{{ states('binary_sensor.fehlt') }}", h) == "unknown"
+
+    def test_name_ohne_friendly_name(self):
+        """HA ``State.name``: ohne friendly_name die Objekt-ID mit Leerzeichen."""
+        assert FakeState("person.anna_b", "home", {}, JETZT).name == "anna b"
+
+    def test_now_mit_zeitzone(self):
+        h = FakeHass().set("binary_sensor.f", "on").seit("binary_sensor.f", JETZT - timedelta(minutes=45))
+        assert render("{{ now().tzinfo is not none }}", h) is True
+        assert render("{{ (now() - states['binary_sensor.f'].last_changed).total_seconds() }}", h) == 2700.0
+        assert render("{{ now().timestamp() }}", h) == JETZT.timestamp()
+
+    def test_as_timestamp(self):
+        h = FakeHass()
+        assert render("{{ as_timestamp(t) }}", h, t=JETZT) == JETZT.timestamp()
+        assert render("{{ as_timestamp('2026-12-17T12:00:00+00:00') }}", h) == JETZT.timestamp()
+        assert render("{{ as_timestamp('kein datum', 0) }}", h) == 0
+        with pytest.raises(ValueError):
+            render("{{ as_timestamp('kein datum') }}", h)
+
+    @pytest.mark.parametrize(("wert", "erwartet"), [
+        ("4.4", True), ("-23.5", True), (3, True), ("0", True),
+        ("nan", False), ("inf", False), ("-inf", False),
+        ("unavailable", False), ("unknown", False), ("", False), (None, False),
+    ])
+    def test_is_number(self, wert, erwartet):
+        """HA: als Zahl lesbar und endlich."""
+        h = FakeHass()
+        assert render("{{ is_number(w) }}", h, w=wert) is erwartet
+        assert render("{{ w | is_number }}", h, w=wert) is erwartet
+        assert render("{{ w is is_number }}", h, w=wert) is erwartet
+
+    def test_int_wie_in_ha(self):
+        h = FakeHass()
+        assert render("{{ '2.0' | int }}", h) == 2
+        assert render("{{ 2.7 | int }}", h) == 2
+        assert render("{{ none | int(0) }}", h) == 0
+        assert render("{{ 'x' | int(-1) }}", h) == -1
+        with pytest.raises(ValueError):
+            render("{{ 'x' | int }}", h)
+
+    def test_device_attr(self):
+        h = FakeHass().geraet("abc", name="Pixel", name_by_user="Mein Handy")
+        assert render("{{ device_attr('abc', 'name') }}", h) == "Pixel"
+        assert render("{{ device_attr('abc', 'name_by_user') }}", h) == "Mein Handy"
+        assert render("{{ device_attr('gibt_es_nicht', 'name') is none }}", h) is True
+
+    @pytest.mark.parametrize(("text", "erwartet"), [
+        # Live bestätigt (L5, 17.12.2026):
+        ("Jörg\u2019s Handy", "jorgs_handy"),
+        ("Jörg's Handy", "jorg_s_handy"),
+        ("Straße", "strasse"),
+        # Leerzeichen, Bindestrich, Ränder, doppelte Trenner:
+        ("Pixel 8-Pro", "pixel_8_pro"),
+        ("  Ein  --  Test  ", "ein_test"),
+        ("mobile_app_Jörg\u2019s Handy", "mobile_app_jorgs_handy"),
+    ])
+    def test_slugify(self, text, erwartet):
+        """Nur der Umfang, den der Dienstname braucht; Ø, æ, ł und „unknown“
+        bei leerem Ergebnis sind bewusst nicht nachgebaut (ha_slugify)."""
+        assert ha_slugify(text) == erwartet
+        assert render("{{ slugify(t) }}", FakeHass(), t=text) == erwartet
+
+    def test_template_variablen_der_reihe_nach(self):
+        bp = {"blueprint": {"input": {"x": {"selector": {}, "default": 2}}},
+              "variables": {"a": ("INPUT", "x"), "b": "{{ a * 10 }}", "c": "{{ b + trigger.n }}"}}
+        assert blueprint_variablen(bp, {}, FakeHass(), trigger={"n": 1}) == {"a": 2, "b": 20, "c": 21}
+        with pytest.raises(NotImplementedError):
+            blueprint_variablen(bp, {})
+
+    def test_trigger_variablen_nur_input(self):
+        bp = {"blueprint": {"input": {"x": {"selector": {}, "default": 2}}},
+              "trigger_variables": {"a": ("INPUT", "x")}}
+        assert trigger_variablen(bp, {"x": 5}) == {"a": 5}
+        bp["trigger_variables"]["b"] = "{{ now() }}"
+        with pytest.raises(NotImplementedError):
+            trigger_variablen(bp, {})
 
 
 def test_eingaben_auch_in_abschnitten():
@@ -302,3 +396,442 @@ class TestFlaecheSonneneinfall:
             ohne = {k: v for k, v in {"azimut": 180, "neigung": 40}.items() if k != name}
             with pytest.raises(KeyError):
                 blueprint_variablen(bp, ohne)
+
+
+# ==========================================================================
+# 4.4 Dachfenster offen – Warnung
+# ==========================================================================
+WARNUNG = BLUEPRINT_ORDNER / "automation" / "dachfenster" / "dachfenster_offen_warnung.yaml"
+KONTAKT = "binary_sensor.test_fenster"
+WINKEL = "sensor.test_winkel"
+P1, P2 = "person.anna", "person.ben"
+WETTER = "weather.test"
+HELFER = "input_datetime.test_regen"
+GERAET = "geraet_1"
+PFLICHT = {"fensterkontakt": KONTAKT, "personen": [P1, P2], "empfaenger": [GERAET],
+           "wetter": WETTER, "regen_helfer": HELFER}
+MIT_WINKEL = {"winkelsensor": WINKEL}
+
+
+@pytest.fixture(scope="module")
+def warnung():
+    return load_blueprint(WARNUNG)
+
+
+def _haus(offen_seit=timedelta(0), kontakt="on", winkel=None, anna="home", ben="home") -> FakeHass:
+    h = (FakeHass()
+         .set(KONTAKT, kontakt).seit(KONTAKT, JETZT - offen_seit)
+         .set(P1, anna, friendly_name="Anna").set(P2, ben, friendly_name="Ben")
+         .set(WETTER, "cloudy")
+         .geraet(GERAET, name="Pixel 8", name_by_user="Annas Telefon"))
+    if winkel is not None:
+        h.set(WINKEL, winkel)
+    return h
+
+
+def _zustand(entity, state, **attrs):
+    return FakeState(entity, state, attrs, JETZT)
+
+
+def _vars(bp, hass, trigger, **eingaben):
+    return blueprint_variablen(bp, {**PFLICHT, **eingaben}, hass, trigger=trigger)
+
+
+def _lange(bp, hass, **eingaben):
+    """Der Template-Trigger, wie HA ihn mit den trigger_variables auswertet."""
+    vorlage = next(t for t in bp["triggers"] if t["id"] == "lange")["value_template"]
+    return render(vorlage, hass, **trigger_variablen(bp, {**PFLICHT, **eingaben}))
+
+
+def _zweig(bp, alias):
+    return next(z for z in bp["actions"][0]["choose"] if z["alias"] == alias)
+
+
+def _regen_ja(bp, hass, vorhersage, **eingaben):
+    vorlage = _zweig(bp, "Regenprüfung")["sequence"][1]["if"][0]["value_template"]
+    return render(vorlage, hass, vorhersage=vorhersage, **_vars(bp, hass, {"id": "regen"}, **eingaben))
+
+
+def _vorhersage(*mm, entity=WETTER):
+    """Antwort von weather.get_forecasts wie in L7: {<entität>: {forecast: [...]}}."""
+    eintraege = []
+    for i, wert in enumerate(mm):
+        eintrag = {"datetime": f"2026-12-17T{12 + i:02d}:00:00+00:00", "condition": "cloudy"}
+        if wert is not ...:
+            eintrag["precipitation"] = wert
+        eintraege.append(eintrag)
+    return {entity: {"forecast": eintraege}}
+
+
+def _dwd(*warnungen, state=None, **extra):
+    """DWD-Sensor wie dwd_weather_warnings: warning_<n>_type/_level/_name."""
+    attrs = {"warning_count": len(warnungen), **extra}
+    for n, (typ, stufe, name) in enumerate(warnungen, start=1):
+        attrs.update({f"warning_{n}_type": typ, f"warning_{n}_level": stufe, f"warning_{n}_name": name})
+    if state is None:
+        state = str(max([s for _, s, _ in warnungen], default=0))
+    return _zustand("sensor.test_dwd", state, **attrs)
+
+
+class TestDachfensterOffenWarnung:
+    """Baustein 4.4. Vorlagen direkt aus der Blueprint-Datei."""
+
+    # --- Stufe ------------------------------------------------------------
+    @pytest.mark.parametrize(("winkel", "stufe"), [
+        ("0.0", "unbestimmt"),     # „geschlossen“ bei offenem Kontakt
+        ("1", "unbestimmt"),
+        ("1.5", "unbestimmt"),     # Lücke 1–2
+        ("2", "klein"),            # Grenzen gehören zum Bereich
+        ("4.4", "klein"),
+        ("12", "klein"),
+        ("12.1", "unbestimmt"),    # Lücke 12–15
+        ("15", "ganz"),
+        ("23.5", "ganz"),
+        ("79", "ganz"),            # Putzstellung
+        ("90", "ganz"),
+        ("90.1", "unbestimmt"),
+        ("-4.4", "klein"),         # Betrag
+        ("-23.5", "ganz"),
+        ("unavailable", "unbestimmt"),
+        ("unknown", "unbestimmt"),
+        ("", "unbestimmt"),
+        ("offen", "unbestimmt"),
+        ("nan", "unbestimmt"),
+    ])
+    def test_stufe_mit_startwerten(self, warnung, winkel, stufe):
+        v = _vars(warnung, _haus(winkel=winkel), {"id": "abend"}, **MIT_WINKEL)
+        assert v["stufe"] == stufe
+
+    def test_startwerte_der_bereiche_aus_dem_blueprint(self, warnung):
+        """Die Fälle oben setzen diese Startwerte voraus."""
+        assert [input_default(warnung, n) for n in ("geschlossen_bis", "kleine_oeffnung_von",
+                "kleine_oeffnung_bis", "ganz_offen_von", "ganz_offen_bis")] == [1, 2, 12, 15, 90]
+
+    def test_winkelsensor_fehlt_als_entitaet(self, warnung):
+        v = _vars(warnung, _haus(), {"id": "abend"}, **MIT_WINKEL)
+        assert v["stufe"] == "unbestimmt"
+
+    @pytest.mark.parametrize("leer", ["", None])
+    def test_ohne_winkelsensor(self, warnung, leer):
+        v = _vars(warnung, _haus(winkel="20"), {"id": "abend"}, winkelsensor=leer)
+        assert v["stufe"] == "ohne"
+        assert input_default(warnung, "winkelsensor") == ""
+
+    def test_ueberlappung_ganz_offen_gewinnt(self, warnung):
+        v = _vars(warnung, _haus(winkel="17"), {"id": "abend"}, **MIT_WINKEL,
+                  kleine_oeffnung_bis=20)
+        assert v["stufe"] == "ganz"
+
+    def test_von_groesser_bis_trifft_nie(self, warnung):
+        for w in ("2", "5", "12"):
+            v = _vars(warnung, _haus(winkel=w), {"id": "abend"}, **MIT_WINKEL,
+                      kleine_oeffnung_von=12, kleine_oeffnung_bis=2)
+            assert v["stufe"] == "unbestimmt", w
+
+    # --- Lange Öffnung (Template-Trigger) ---------------------------------
+    @pytest.mark.parametrize(("seit", "erwartet"), [
+        (timedelta(minutes=44, seconds=59), False),
+        (timedelta(minutes=45), True),
+        (timedelta(hours=5), True),
+    ])
+    def test_lange_ohne_winkelsensor_grenze(self, warnung, seit, erwartet):
+        assert input_default(warnung, "minuten_offen") == 45
+        assert _lange(warnung, _haus(seit)) is erwartet
+
+    @pytest.mark.parametrize("kontakt", ["off", "unavailable", "unknown"])
+    def test_lange_nur_bei_offenem_kontakt(self, warnung, kontakt):
+        assert _lange(warnung, _haus(timedelta(hours=3), kontakt=kontakt)) is False
+
+    def test_lange_kontakt_als_entitaet_fehlt(self, warnung):
+        h = _haus(timedelta(hours=3))
+        del h.states[KONTAKT]
+        assert _lange(warnung, h) is False
+
+    @pytest.mark.parametrize(("winkel", "minuten", "erwartet"), [
+        ("20", 45, True),       # ganz offen: 45
+        ("5", 45, False),       # kleine Öffnung: 60 – Gegenprobe „ab der größeren Zeit“
+        ("5", 59, False),
+        ("5", 60, True),
+        ("13", 45, True),       # Lücke → unbestimmt → minuten_offen
+        ("unavailable", 45, True),
+        ("0.5", 45, True),      # „geschlossen“ bei offenem Kontakt → unbestimmt
+    ])
+    def test_lange_je_stufe(self, warnung, winkel, minuten, erwartet):
+        assert input_default(warnung, "minuten_kleine_oeffnung") == 60
+        h = _haus(timedelta(minutes=minuten), winkel=winkel)
+        assert _lange(warnung, h, **MIT_WINKEL) is erwartet
+
+    def test_zeit_null_schaltet_ab(self, warnung):
+        # Ohne Winkelsensor gilt minuten_offen, egal was minuten_kleine_oeffnung sagt.
+        assert _lange(warnung, _haus(timedelta(hours=8)), minuten_offen=0,
+                      minuten_kleine_oeffnung=60) is False
+        # Je Stufe, auch nach der größeren Zeit:
+        assert _lange(warnung, _haus(timedelta(hours=8), winkel="5"), **MIT_WINKEL,
+                      minuten_kleine_oeffnung=0) is False
+        assert _lange(warnung, _haus(timedelta(hours=8), winkel="20"), **MIT_WINKEL,
+                      minuten_offen=0) is False
+        assert _lange(warnung, _haus(timedelta(hours=8), winkel="20"), **MIT_WINKEL,
+                      minuten_kleine_oeffnung=0) is True
+
+    def test_kleine_oeffnung_kuerzer_meldet_frueher(self, warnung):
+        h = lambda w: _haus(timedelta(minutes=30), winkel=w)  # noqa: E731
+        assert _lange(warnung, h("5"), **MIT_WINKEL, minuten_kleine_oeffnung=30) is True
+        assert _lange(warnung, h("20"), **MIT_WINKEL, minuten_kleine_oeffnung=30) is False
+
+    @pytest.mark.parametrize("winkel", ["0", "1.5", "2", "7", "12", "13", "15", "50", "95",
+                                        "-6", "unavailable", "x"])
+    @pytest.mark.parametrize("minuten", [10, 29, 30, 44, 45, 59, 60, 61])
+    def test_trigger_und_variable_rechnen_gleich(self, warnung, winkel, minuten):
+        """Die Stufe steht im Trigger und in der Variable; beide müssen gleich rechnen."""
+        eingaben = {**MIT_WINKEL, "minuten_kleine_oeffnung": 30, "kleine_oeffnung_bis": 16}
+        h = _haus(timedelta(minutes=minuten), winkel=winkel)
+        stufe = _vars(warnung, h, {"id": "lange"}, **eingaben)["stufe"]
+        zeit = 30 if stufe == "klein" else 45
+        assert _lange(warnung, h, **eingaben) is (minuten >= zeit)
+
+    # --- Meldetexte ---------------------------------------------------------
+    def test_minuten_abgerundet(self, warnung):
+        v = _vars(warnung, _haus(timedelta(minutes=45, seconds=40)), {"id": "lange"})
+        assert v["text"] == "Seit 45 Minuten offen."
+        assert round(45 + 40 / 60) == 46, "Voraussetzung: Runden gäbe 46"
+
+    def test_immer_in_minuten(self, warnung):
+        v = _vars(warnung, _haus(timedelta(minutes=75), winkel="20"), {"id": "lange"}, **MIT_WINKEL)
+        assert v["text"] == "Seit 75 Minuten offen (ganz offen)."
+        assert v["titel"] == "🪟 Dachfenster ist offen"
+
+    @pytest.mark.parametrize(("winkel", "klammer"), [
+        (None, ""), ("5", " (kleine Öffnung)"), ("20", " (ganz offen)"), ("13", ""),
+        ("unavailable", ""),
+    ])
+    def test_abend_mit_und_ohne_stufe(self, warnung, winkel, klammer):
+        eingaben = MIT_WINKEL if winkel is not None else {}
+        v = _vars(warnung, _haus(winkel=winkel), {"id": "abend"}, **eingaben)
+        assert v["text"] == f"Es ist spät, und das Dachfenster ist noch offen{klammer}."
+        assert v["melden"] is True
+
+    def test_regen_text_und_titel(self, warnung):
+        v = _vars(warnung, _haus(winkel="5"), {"id": "regen"}, **MIT_WINKEL, regen_stunden=2.0)
+        assert v["titel"] == "☔ Dachfenster ist offen"
+        assert v["text"] == "Regen in den nächsten 2 h angesagt, das Dachfenster ist offen (kleine Öffnung)."
+
+    def test_regen_text_ohne_winkelsensor(self, warnung):
+        v = _vars(warnung, _haus(), {"id": "regen"})
+        assert v["text"] == "Regen in den nächsten 2 h angesagt, das Dachfenster ist offen."
+
+    def test_kontakt_fehlt_kein_fehler(self, warnung):
+        """Gelöschter Kontakt: kein Vorlagenfehler, sondern 0 Minuten und keine Regenmeldung."""
+        h = _haus()
+        del h.states[KONTAKT]
+        v = _vars(warnung, h, {"id": "regen"})
+        assert v["minuten_seit"] == 0
+        assert v["regen_noch_nicht_gemeldet"] is False
+
+    def test_tag_ist_kontakt_ohne_punkt(self, warnung):
+        assert _vars(warnung, _haus(), {"id": "abend"})["tag"] == "binary_sensor_test_fenster"
+
+    # --- Empfänger ----------------------------------------------------------
+    def test_dienst_aus_dem_geraetenamen_nicht_name_by_user(self, warnung):
+        assert _vars(warnung, _haus(), {"id": "abend"})["dienste"] == ["notify.mobile_app_pixel_8"]
+
+    def test_mehrere_geraete_und_geloeschtes_wird_uebersprungen(self, warnung):
+        h = _haus().geraet("geraet_2", name="Jörg’s Handy")
+        v = _vars(warnung, h, {"id": "abend"}, empfaenger=[GERAET, "geloescht", "geraet_2"])
+        assert v["dienste"] == ["notify.mobile_app_pixel_8", "notify.mobile_app_jorgs_handy"]
+
+    def test_empfaenger_als_einzelner_text(self, warnung):
+        assert _vars(warnung, _haus(), {"id": "abend"}, empfaenger=GERAET)["dienste"] == \
+            ["notify.mobile_app_pixel_8"]
+
+    # --- Weggehen ------------------------------------------------------------
+    def _weg(self, warnung, hass, to_state):
+        # from_state mit anderem Namen: Der Text muss den aus to_state nehmen.
+        return _vars(warnung, hass, {"id": "weg", "to_state": to_state,
+                                     "from_state": _zustand(P1, "home", friendly_name="Alt")})
+
+    def test_eine_von_zwei_geht_keine_meldung(self, warnung):
+        v = self._weg(warnung, _haus(anna="not_home"), _zustand(P1, "not_home", friendly_name="Anna"))
+        assert v["melden"] is False
+
+    def test_die_letzte_geht_meldung(self, warnung):
+        v = self._weg(warnung, _haus(anna="not_home", ben="Arbeit"),
+                      _zustand(P1, "not_home", friendly_name="Anna"))
+        assert v["melden"] is True
+        assert v["text"] == "Anna ist losgegangen, das Dachfenster ist noch offen."
+
+    @pytest.mark.parametrize(("winkel", "klammer"), [("5", " (kleine Öffnung)"), ("20", " (ganz offen)")])
+    def test_weggehen_mit_stufe(self, warnung, winkel, klammer):
+        h = _haus(anna="not_home", ben="not_home", winkel=winkel)
+        v = _vars(warnung, h, {"id": "weg", "to_state": _zustand(P1, "not_home", friendly_name="Anna"),
+                               "from_state": None}, **MIT_WINKEL)
+        assert v["text"] == f"Anna ist losgegangen, das Dachfenster ist noch offen{klammer}."
+
+    def test_person_entfernt_keine_meldung(self, warnung):
+        v = self._weg(warnung, _haus(anna="not_home", ben="not_home"), None)
+        assert v["melden"] is False
+
+    def test_eine_person_als_text(self, warnung):
+        h = _haus(anna="not_home")
+        v = blueprint_variablen(warnung, {**PFLICHT, "personen": P1}, h, trigger={
+            "id": "weg", "to_state": _zustand(P1, "not_home", friendly_name="Anna"), "from_state": None})
+        assert v["melden"] is True
+
+    # --- DWD -----------------------------------------------------------------
+    def _dwd_vars(self, warnung, alt, neu, **eingaben):
+        return _vars(warnung, _haus(), {"id": "dwd", "from_state": alt, "to_state": neu}, **eingaben)
+
+    def test_hoechste_stufe_der_gewaehlten_arten(self, warnung):
+        neu = _dwd((33, 2, "STARKES GEWITTER"), (52, 3, "STURMBÖEN"), (63, 1, "DAUERREGEN"),
+                   (71, 2, "SCHNEEFALL"), (22, 4, "STRENGER FROST"))
+        v = self._dwd_vars(warnung, _dwd(), neu)
+        assert v["dwd"] == {"alt": 0, "neu": 3, "name": "STURMBÖEN"}
+        assert v["melden"] is True
+        assert v["text"] == "DWD: STURMBÖEN, und das Dachfenster ist offen."
+
+    @pytest.mark.parametrize(("winkel", "klammer"), [("5", " (kleine Öffnung)"), ("20", " (ganz offen)"),
+                                                   ("13", "")])
+    def test_dwd_text_mit_stufe(self, warnung, winkel, klammer):
+        v = _vars(warnung, _haus(winkel=winkel),
+                  {"id": "dwd", "from_state": _dwd(), "to_state": _dwd((33, 2, "GEWITTER"))}, **MIT_WINKEL)
+        assert v["text"] == f"DWD: GEWITTER, und das Dachfenster ist offen{klammer}."
+
+    def test_ziel_unavailable_mit_alten_attributen(self, warnung):
+        """Auch wenn ein unavailable-Zustand noch warning_*-Attribute trüge: Stufe 0."""
+        neu = _dwd((33, 3, "GEWITTER"), state="unavailable")
+        v = self._dwd_vars(warnung, _dwd(), neu)
+        assert v["dwd"]["neu"] == 0 and v["melden"] is False
+
+    def test_nicht_gewaehlte_art_meldet_nicht(self, warnung):
+        v = self._dwd_vars(warnung, _dwd(), _dwd((22, 4, "STRENGER FROST")))
+        assert v["dwd"]["neu"] == 0 and v["melden"] is False
+        v = self._dwd_vars(warnung, _dwd(), _dwd((22, 4, "STRENGER FROST")),
+                           dwd_warnarten=["frost"])
+        assert v["dwd"]["neu"] == 4 and v["melden"] is True
+
+    def test_gleichstand_kleinstes_n(self, warnung):
+        v = self._dwd_vars(warnung, _dwd(), _dwd((52, 2, "STURMBÖEN"), (33, 2, "GEWITTER")))
+        assert v["dwd"]["name"] == "STURMBÖEN"
+
+    @pytest.mark.parametrize(("alt", "neu", "erwartet"), [(1, 3, True), (2, 2, False), (3, 1, False)])
+    def test_nur_anstieg_meldet(self, warnung, alt, neu, erwartet):
+        v = self._dwd_vars(warnung, _dwd((33, alt, "A")), _dwd((33, neu, "B")))
+        assert v["melden"] is erwartet
+
+    def test_gewitter_dazu_bei_gleichem_zustand(self, warnung):
+        """Zustand bleibt 2 (Frost), dazu Gewitter 2: Attributänderung, Anstieg 0 → 2."""
+        alt = _dwd((22, 2, "FROST"))
+        neu = _dwd((22, 2, "FROST"), (33, 2, "GEWITTER"))
+        assert alt.state == neu.state
+        assert self._dwd_vars(warnung, alt, neu)["melden"] is True
+
+    @pytest.mark.parametrize("alt", [_zustand("sensor.test_dwd", "unknown"),
+                                     _zustand("sensor.test_dwd", "unavailable"), None],
+                             ids=["unknown", "unavailable", "None"])
+    def test_aus_unbekannt_zaehlt_als_null(self, warnung, alt):
+        assert self._dwd_vars(warnung, alt, _dwd((33, 2, "GEWITTER")))["melden"] is True
+
+    @pytest.mark.parametrize("neu", [None, _zustand("sensor.test_dwd", "unavailable")],
+                             ids=["None", "unavailable"])
+    def test_ziel_fehlt_oder_unavailable(self, warnung, neu):
+        v = self._dwd_vars(warnung, _dwd((33, 2, "GEWITTER")), neu)
+        assert v["dwd"]["neu"] == 0 and v["melden"] is False
+
+    def test_nur_last_update_geaendert(self, warnung):
+        alt = _dwd((33, 2, "GEWITTER"), last_update="2026-12-17T11:00:00+00:00")
+        neu = _dwd((33, 2, "GEWITTER"), last_update="2026-12-17T11:15:00+00:00")
+        assert self._dwd_vars(warnung, alt, neu)["melden"] is False
+
+    def test_keine_warnart_gewaehlt_meldet_nie(self, warnung):
+        v = self._dwd_vars(warnung, _dwd(), _dwd((33, 4, "X")), dwd_warnarten=[])
+        assert v["melden"] is False
+
+    def test_werte_als_text(self, warnung):
+        neu = _dwd(("33", "3", "GEWITTER"))
+        assert self._dwd_vars(warnung, _dwd(), neu)["dwd"]["neu"] == 3
+
+    # --- Regen -----------------------------------------------------------------
+    def test_regen_startwerte(self, warnung):
+        assert input_default(warnung, "regen_stunden") == 2
+        assert input_default(warnung, "regen_schwelle") == 0.1
+
+    @pytest.mark.parametrize(("mm", "erwartet"), [
+        ((0.05, 0.05), False),       # Summe 0,1 – Maximum zählt
+        ((0, 0.1), True),            # genau die Schwelle
+        ((0.09, 0), False),
+        ((0, 0, 5), False),          # nur die ersten regen_stunden Einträge
+        ((0.2,), True),              # weniger Einträge als regen_stunden
+        ((), False),                 # leere forecast
+        ((..., 0.3), True),          # fehlendes precipitation zählt 0
+        ((None, 0), False),          # precipitation: null
+        ((None, 0.3), True),
+        ((0, 0), False),             # ganzzahlige 0 (L7)
+    ])
+    def test_regen_maximum_der_ersten_stunden(self, warnung, mm, erwartet):
+        assert _regen_ja(warnung, _haus(), _vorhersage(*mm)) is erwartet
+
+    def test_mehr_stunden(self, warnung):
+        assert _regen_ja(warnung, _haus(), _vorhersage(0, 0, 5), regen_stunden=3) is True
+        assert _regen_ja(warnung, _haus(), _vorhersage(0, 0, 5), regen_stunden=3.0) is True
+
+    def test_schwelle(self, warnung):
+        assert _regen_ja(warnung, _haus(), _vorhersage(0.4), regen_schwelle=0.5) is False
+        assert _regen_ja(warnung, _haus(), _vorhersage(0.5), regen_schwelle=0.5) is True
+
+    def test_bedingung_ohne_wirkung(self, warnung):
+        """Nur mm zählt; condition 'rainy' allein ist kein Regen."""
+        v = _vorhersage(0)
+        v[WETTER]["forecast"][0]["condition"] = "rainy"
+        assert _regen_ja(warnung, _haus(), v) is False
+
+    @pytest.mark.parametrize("antwort", [{}, {"weather.andere": {"forecast": [{"precipitation": 9}]}},
+                                         {WETTER: {}}, {WETTER: {"forecast": None}}, None],
+                             ids=["leer", "andere_entitaet", "ohne_forecast", "forecast_none", "none"])
+    def test_antwort_ohne_eintrag(self, warnung, antwort):
+        assert _regen_ja(warnung, _haus(), antwort) is False
+
+    def _vor_der_vorhersage(self, warnung, hass):
+        vorlage = _zweig(warnung, "Regenprüfung")["conditions"][2]["value_template"]
+        return render(vorlage, hass, **_vars(warnung, hass, {"id": "regen"}))
+
+    @pytest.mark.parametrize(("helfer_vor_oeffnung", "erwartet"), [
+        (timedelta(seconds=1), True),     # Helfer älter als die Öffnung
+        (timedelta(0), False),            # gleich: fest auf „<“
+        (-timedelta(seconds=1), False),   # jünger: in dieser Öffnung schon gemeldet
+    ])
+    def test_regen_helfer_gegen_oeffnung(self, warnung, helfer_vor_oeffnung, erwartet):
+        geoeffnet = JETZT - timedelta(minutes=20)
+        h = _haus(timedelta(minutes=20)).set(
+            HELFER, "x", has_date=True, has_time=True,
+            timestamp=(geoeffnet - helfer_vor_oeffnung).timestamp())
+        assert _vars(warnung, h, {"id": "regen"})["regen_noch_nicht_gemeldet"] is erwartet
+        assert self._vor_der_vorhersage(warnung, h) is erwartet
+
+    @pytest.mark.parametrize("helfer", ["unknown", "unavailable", "fehlt"])
+    def test_regen_helfer_ohne_timestamp_meldet(self, warnung, helfer):
+        h = _haus(timedelta(minutes=20))
+        if helfer != "fehlt":
+            h.set(HELFER, helfer)
+        assert _vars(warnung, h, {"id": "regen"})["regen_noch_nicht_gemeldet"] is True
+
+    def test_helfer_nur_uhrzeit_meldet_jedes_mal(self, warnung):
+        """Eigenheit laut ENTWURF 4.4: timestamp = Sekunden seit Mitternacht, gilt immer als älter."""
+        h = _haus(timedelta(minutes=20)).set(HELFER, "12:00:00", has_date=False, has_time=True,
+                                             timestamp=43200)
+        assert _vars(warnung, h, {"id": "regen"})["regen_noch_nicht_gemeldet"] is True
+
+    @pytest.mark.parametrize("wetter", ["unavailable", "unknown", "fehlt"])
+    def test_wetter_nicht_verfuegbar_kein_regen(self, warnung, wetter):
+        h = _haus(timedelta(minutes=20))
+        if wetter == "fehlt":
+            del h.states[WETTER]
+        else:
+            h.set(WETTER, wetter)
+        assert self._vor_der_vorhersage(warnung, h) is False
+
+    # --- Andere Auslöser -----------------------------------------------------
+    def test_lange_und_abend_melden_regen_und_zu_nicht_ueber_melden(self, warnung):
+        h = _haus(timedelta(hours=1))
+        assert _vars(warnung, h, {"id": "lange"})["melden"] is True
+        assert _vars(warnung, h, {"id": "regen"})["melden"] is False
+        v = _vars(warnung, h, {"id": "zu"})
+        assert v["melden"] is False and v["text"] == ""

@@ -167,6 +167,74 @@ steilen Flächen kleiner als bei flachen, im Sommer umgekehrt. Nachrechnen läss
 aktuellen Sonnenstand (Werkzeuge → Zustände → `sun.sun`, Attribute `elevation`,
 `azimuth`) und der Formel in `docs/entwicklung.md`.
 
+## Fläche – Helligkeit aus PV
+
+Einstrahlung (W/m²) und Helligkeit (lx) auf einer Fläche, geschätzt aus der Leistung von
+PV-Modulen, die in **derselben Ebene** liegen.
+
+**Voraussetzung:** ein Leistungssensor der PV-Module **dieser** Fläche, DC-Seite, also vor dem
+Wechselrichter (meist ein MPP-Tracker bzw. String). Einheit `W`, `kW`, `mW` oder `MW`. Home
+Assistant ab 2025.4.
+
+Import wie oben, mit der URL
+`https://github.com/astrometeo84/roof-window-blueprints/blob/main/blueprints/template/dachfenster/flaeche_helligkeit_pv.yaml`;
+vorgeschlagener Pfad `astrometeo84/flaeche_helligkeit_pv`.
+
+**Eingaben:**
+
+| Eingabe | Bedeutung | Standard | Beispiel |
+|---|---|---|---|
+| `pv_leistung` | DC-Leistung genau der Module dieser Fläche | – (Pflicht) | `sensor.beispiel_pv_dc` |
+| `kwp` | Spitzenleistung genau dieser Module | – (Pflicht) | 10 |
+| `performance_ratio` | Verluste auf der DC-Seite (Wärme, Verschmutzung, Fehlanpassung, Leitungen), ohne Wechselrichter | 0,85 | 0,85 |
+| `lux_pro_w_m2` | Lichtausbeute des Sonnenlichts | 110 | 110 |
+
+**Beispiel für `configuration.yaml`:**
+
+```yaml
+template:
+  - use_blueprint:
+      path: astrometeo84/flaeche_helligkeit_pv.yaml
+      input:
+        pv_leistung: sensor.beispiel_pv_dc
+        kwp: 10
+    name: Dachfenster Helligkeit
+    unique_id: dachfenster_helligkeit
+```
+
+**Was der Sensor zeigt:**
+
+- **Zustand:** Helligkeit in lx, ganze Zahl. Grob: bedeckter Himmel unter 20 000 lx, direkte
+  Sonne auf der Fläche ab etwa 40 000 lx.
+- `einstrahlung_w_m2`: G = P[kW] / (kWp · PR) · 1000, eine Nachkommastelle.
+- `pv_leistung_kw`: die verwendete Leistung in kW (negative Werte als 0).
+- `kwp`, `performance_ratio`, `lux_pro_w_m2`: die eingetragenen Werte, zur Kontrolle.
+
+**Gut zu wissen:**
+
+- Die Umrechnung ist eine **Schätzung (etwa ±15 %)**. Die Performance Ratio schwankt mit der
+  Modultemperatur (im Sommer niedriger) und bei sehr flachem Einfall. An einem klaren Tag
+  abgleichen, z. B. mit der Einstrahlung, die eine PV-Prognose für dieselbe Ebene angibt, und
+  `performance_ratio` entsprechend anpassen.
+- Nur die **DC-Leistung** verwenden, nicht die Einspeisung oder den Ausgang des
+  Wechselrichters, und nur Module **dieser** Ebene; bei mehreren Dachseiten den Sensor des
+  passenden MPP-Trackers.
+- Regelt der Wechselrichter ab (Nulleinspeisung oder Einspeisegrenze), liefert die PV weniger,
+  als die Sonne hergäbe. Die Helligkeit fällt dann zu niedrig aus.
+- Schnee oder Teilverschattung der Module verfälschen den Wert.
+- Die Einheit liest der Sensor bei jeder Berechnung; eine geänderte Anzeigeeinheit (W ↔ kW)
+  schadet also nicht. **Fehlt die Einheit** oder ist sie eine andere als `W`, `kW`, `mW`, `MW`,
+  ist der Sensor nicht verfügbar. Abhilfe: Einheit in der Entität nachtragen (Anpassen mit
+  `homeassistant: customize:`, Schlüssel `unit_of_measurement`) oder eine eigene
+  Template-Entität mit Einheit dazwischenschalten.
+- `kwp`, `performance_ratio` und `lux_pro_w_m2` müssen Zahlen größer 0 sein (in YAML prüft Home
+  Assistant das nicht); sonst ist der Sensor nicht verfügbar.
+- Der Sensor rechnet bei jeder Änderung der PV-Leistung neu.
+
+**Plausibel prüfen:** `einstrahlung_w_m2` · `lux_pro_w_m2` ergibt den Zustand (beim Standard
+110 auf etwa 6 lx genau, wegen der Rundung). Nachts 0 lx, solange der PV-Sensor 0 W meldet;
+meldet der Wechselrichter nachts „nicht verfügbar“, ist es auch dieser Sensor.
+
 ## Dachfenster offen – Warnung
 
 Meldung aufs Handy, solange ein Fenster offen ist: wenn die letzte gewählte Person geht, abends

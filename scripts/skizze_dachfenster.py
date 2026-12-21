@@ -273,7 +273,7 @@ def helligkeit():
     kasten(1170, 110, 480, 600, "#FFF4E6", "#E65100", "Helligkeit aus der PV",
            "Die PV liegt in derselben Ebene und misst, was auf die Scheibe fällt", "#ffffff")
     for y, titel, wert, betont in [
-        (185, "PV-Leistung (DC) der Fensterseite", "P = 4 kW (Beispiel bei 10 kWp)", False),
+        (185, "PV-Leistung (DC) der Fensterseite", "P = 4,25 kW (Beispiel bei 10 kWp)", False),
         (300, "Einstrahlung auf die Fläche", "G = P / (kWp · PR) · 1000 = 500 W/m²", False),
         (415, "Helligkeit auf der Fläche", "E ≈ G · 110 = 55 000 lx", True),
     ]:
@@ -281,7 +281,7 @@ def helligkeit():
         text(1214, y + 19, titel, 13, True, "#263238")
         text(1214, y + 41, wert, 13.5, betont, "#BF360C" if betont else "#37474F")
     for y, zeile1, zeile2 in [
-        (247, "PR = 0,8 (Performance Ratio)", "Verluste durch Wechselrichter, Wärme, Leitungen"),
+        (247, "PR = 0,85 (Performance Ratio, DC-Seite)", "Verluste durch Wärme, Schmutz, Leitungen"),
         (362, "110 lx pro W/m²", "Lichtausbeute des Sonnenlichts (grob 100–120)"),
     ]:
         linie([(1240, y + 2), (1240, y + 50)], "#E65100", 1.8, pfeil="pfeil-orange")

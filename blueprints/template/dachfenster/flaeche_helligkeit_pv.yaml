@@ -1,0 +1,200 @@
+# Version: 0.0.0 # x-release-please-version
+#
+# Die Zeile darüber pflegt release-please automatisch. Die Markierung
+# "x-release-please-version" nicht entfernen; scripts/check_version.py
+# prüft beim Release, dass sie zum Tag passt.
+#
+# Formeln, Annahmen und Belege: Skill sonnengeometrie (Abschnitte 4 und 5),
+# docs/adr/0001 und 0002. Die Tests in tests/test_vorlagen.py rendern die
+# Vorlagen unten direkt aus dieser Datei; was hier als Kommentar begründet
+# ist, bitte nicht „aufräumen“.
+blueprint:
+  name: Fläche – Helligkeit aus PV
+  description: >-
+    Schätzt Einstrahlung und Helligkeit auf einer Fläche aus der Leistung von
+    PV-Modulen, die in derselben Ebene liegen, z. B. auf der Dachfläche eines
+    Dachfensters.
+
+
+    **Zustand:** Helligkeit in lx (ganze Zahl). Grob: bedeckter Himmel unter
+    20 000 lx, direkte Sonne auf der Fläche ab etwa 40 000 lx. Die Umrechnung
+    ist eine Schätzung (etwa ±15 %).
+
+
+    **Attribute:** `einstrahlung_w_m2` (W/m², eine Nachkommastelle),
+    `pv_leistung_kw` (die verwendete Leistung in kW), `kwp`,
+    `performance_ratio` und `lux_pro_w_m2` (die eingetragenen Werte).
+
+
+    **Gut zu wissen:** Nur die DC-Leistung genau der Module dieser Fläche
+    verwenden (ein MPP-Tracker bzw. String), nicht die Einspeisung oder den
+    Ausgang des Wechselrichters. Regelt der Wechselrichter ab (Nulleinspeisung
+    oder Einspeisegrenze), liefert die PV weniger, als die Sonne hergäbe; die
+    Helligkeit fällt dann zu niedrig aus. Schnee oder Teilverschattung der
+    Module verfälschen den Wert. Erkannt werden die Einheiten W, kW, mW und
+    MW; fehlt die Einheit oder ist sie eine andere, ist der Sensor nicht
+    verfügbar.
+
+
+    Template-Blueprints werden in `configuration.yaml` unter `template:`
+    mit `use_blueprint:` eingebunden (Anleitung: docs/anleitung.md).
+  domain: template
+  author: astrometeo84
+  # Eigene Zeile, weil zu lang für yamllint (allow-non-breakable-words).
+  source_url: >-
+    https://github.com/astrometeo84/roof-window-blueprints/blob/main/blueprints/template/dachfenster/flaeche_helligkeit_pv.yaml
+  homeassistant:
+    # Wie bei „Fläche – Sonneneinfall“, damit beide Template-Blueprints
+    # dieselbe Version verlangen; dieser hier braucht kein clamp.
+    min_version: 2025.4.0
+  input:
+    pv_leistung:
+      name: PV-Leistung dieser Fläche (DC)
+      description: >-
+        Leistungssensor der Module genau dieser Fläche, DC-Seite (z. B. ein
+        MPP-Tracker), nicht Einspeisung oder Wechselrichter-Ausgang. Einheit
+        W, kW, mW oder MW. Ein Sensor ohne Gerätetyp „Leistung“ erscheint
+        nicht in der Auswahl, geht in YAML aber, wenn er eine dieser Einheiten
+        hat.
+      selector:
+        entity:
+          filter:
+            domain: sensor
+            device_class: power
+    # Ohne Standardwert: Jede Anlage ist anders, ein Standardwert gäbe still
+    # falsche Helligkeit.
+    kwp:
+      name: Spitzenleistung dieser Module
+      description: >-
+        kWp genau der Module, deren Leistung oben gemessen wird.
+      selector:
+        number:
+          min: 0.01
+          max: 1000
+          step: 0.01
+          unit_of_measurement: kWp
+          mode: box
+    performance_ratio:
+      name: Performance Ratio (DC-Seite)
+      description: >-
+        Verluste auf der DC-Seite: Wärme, Verschmutzung, Fehlanpassung,
+        Leitungen. Ohne Wechselrichter, weil vor ihm gemessen wird (anders als
+        die übliche, AC-seitige Performance Ratio). Schwankt mit der
+        Modultemperatur; an einem klaren Tag abgleichen.
+      default: 0.85
+      selector:
+        number:
+          min: 0.1
+          max: 1
+          step: 0.01
+          mode: box
+    lux_pro_w_m2:
+      name: Lux je W/m²
+      description: >-
+        Lichtausbeute des Sonnenlichts, grob 100–120 je nach Himmel.
+      default: 110
+      selector:
+        number:
+          min: 1
+          max: 300
+          step: 1
+          unit_of_measurement: lx/(W/m²)
+          mode: box
+
+# Eingaben kommen über variables in die Vorlagen (so wie im Beispiel-Blueprint
+# von HA, template/blueprints/inverted_binary_sensor.yaml). Die Einheit des
+# PV-Sensors gehört NICHT hierher: variables wertet HA nur beim Laden aus, die
+# Einheit ändert sich aber mit der Anzeigeeinheit (ADR-0002).
+variables:
+  pv_leistung: !input pv_leistung
+  kwp: !input kwp
+  performance_ratio: !input performance_ratio
+  lux_pro_w_m2: !input lux_pro_w_m2
+
+# Prüfung und Formel stehen viermal (availability, Zustand,
+# einstrahlung_w_m2, pv_leistung_kw): Eine Vorlage kann das Ergebnis einer
+# anderen nicht lesen. Ein Test prüft, dass alle gleich rechnen und dieselben
+# Fälle erkennen.
+#
+# Gemeinsame Regeln in allen vier Vorlagen:
+# * Die Einheit bei jeder Berechnung aus unit_of_measurement lesen und exakt
+#   vergleichen, ohne lower/upper: mW und MW unterscheiden sich nur in der
+#   Schreibweise (Faktor 10⁹). Fehlt sie oder ist sie eine andere: kein Wert.
+# * states() liefert immer Text. Deshalb is_number(…) und nicht der Test
+#   „is number“ (der wäre für "4000" immer falsch); float erst danach.
+# * Ein Fehler in availability macht den Sensor VERFÜGBAR (Template-Doku:
+#   „fails to render or returns True“). Dort nur Ausdrücke, die nicht werfen.
+# * Eingaben in YAML prüft HA nicht gegen den Selektor: kwp,
+#   performance_ratio und lux_pro_w_m2 müssen Zahlen > 0 sein, sonst kein Wert.
+# * Negative Leistung (Rauschen in der Nacht) auf 0 setzen; pv_leistung_kw
+#   zeigt den so verwendeten Wert. Die 0 steht vorn: max gibt bei Gleichstand
+#   das erste Element zurück, sonst zeigte "-0" als -0.0.
+# * Die Helligkeit aus der ungerundeten Einstrahlung rechnen.
+sensor:
+  unit_of_measurement: lx
+  device_class: illuminance
+  state_class: measurement
+  icon: mdi:solar-power-variant
+  availability: >-
+    {%- set p = states(pv_leistung) %}
+    {%- set einheit = state_attr(pv_leistung, 'unit_of_measurement') %}
+    {%- set faktor = 0.000001 if einheit == 'mW' else 0.001 if einheit == 'W'
+                     else 1 if einheit == 'kW' else 1000 if einheit == 'MW'
+                     else none %}
+    {{ is_number(p) and faktor is not none
+       and is_number(kwp) and is_number(performance_ratio)
+       and is_number(lux_pro_w_m2)
+       and kwp | float(0) > 0 and performance_ratio | float(0) > 0
+       and lux_pro_w_m2 | float(0) > 0 }}
+  state: >-
+    {%- set p = states(pv_leistung) %}
+    {%- set einheit = state_attr(pv_leistung, 'unit_of_measurement') %}
+    {%- set faktor = 0.000001 if einheit == 'mW' else 0.001 if einheit == 'W'
+                     else 1 if einheit == 'kW' else 1000 if einheit == 'MW'
+                     else none %}
+    {%- if is_number(p) and faktor is not none
+           and is_number(kwp) and is_number(performance_ratio)
+           and is_number(lux_pro_w_m2)
+           and kwp | float(0) > 0 and performance_ratio | float(0) > 0
+           and lux_pro_w_m2 | float(0) > 0 %}
+      {%- set p_kw = [0, p | float * faktor] | max %}
+      {%- set g = p_kw / (kwp | float * performance_ratio | float) * 1000 %}
+      {{ (g * lux_pro_w_m2 | float) | round(0) | int }}
+    {%- else %}
+      {{ none }}
+    {%- endif %}
+  attributes:
+    einstrahlung_w_m2: >-
+      {%- set p = states(pv_leistung) %}
+      {%- set einheit = state_attr(pv_leistung, 'unit_of_measurement') %}
+      {%- set faktor = 0.000001 if einheit == 'mW' else 0.001 if einheit == 'W'
+                       else 1 if einheit == 'kW' else 1000 if einheit == 'MW'
+                       else none %}
+      {%- if is_number(p) and faktor is not none
+             and is_number(kwp) and is_number(performance_ratio)
+             and is_number(lux_pro_w_m2)
+             and kwp | float(0) > 0 and performance_ratio | float(0) > 0
+             and lux_pro_w_m2 | float(0) > 0 %}
+        {%- set p_kw = [0, p | float * faktor] | max %}
+        {{ (p_kw / (kwp | float * performance_ratio | float) * 1000) | round(1) }}
+      {%- else %}
+        {{ none }}
+      {%- endif %}
+    pv_leistung_kw: >-
+      {%- set p = states(pv_leistung) %}
+      {%- set einheit = state_attr(pv_leistung, 'unit_of_measurement') %}
+      {%- set faktor = 0.000001 if einheit == 'mW' else 0.001 if einheit == 'W'
+                       else 1 if einheit == 'kW' else 1000 if einheit == 'MW'
+                       else none %}
+      {%- if is_number(p) and faktor is not none
+             and is_number(kwp) and is_number(performance_ratio)
+             and is_number(lux_pro_w_m2)
+             and kwp | float(0) > 0 and performance_ratio | float(0) > 0
+             and lux_pro_w_m2 | float(0) > 0 %}
+        {{ ([0, p | float * faktor] | max) | round(3) }}
+      {%- else %}
+        {{ none }}
+      {%- endif %}
+    kwp: "{{ kwp }}"
+    performance_ratio: "{{ performance_ratio }}"
+    lux_pro_w_m2: "{{ lux_pro_w_m2 }}"

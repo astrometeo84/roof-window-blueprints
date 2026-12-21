@@ -147,12 +147,14 @@ lx = G · lux_pro_w_m2
 Negative Werte (Rauschen in der Nacht) auf 0 setzen.
 
 Einheit bei jeder Berechnung aus `unit_of_measurement` des PV-Sensors lesen; erkannt werden `W`,
-`kW`, `mW`, `MW`. Fehlende oder andere Einheit → Sensor nicht verfügbar (ADR-0002). `kwp` oder
-`performance_ratio` ≤ 0 → nicht verfügbar (HA prüft Selektorgrenzen bei YAML-Instanzen nicht).
+`kW`, `mW`, `MW`. Fehlende oder andere Einheit → Sensor nicht verfügbar (ADR-0002). `kwp`,
+`performance_ratio` oder `lux_pro_w_m2` ≤ 0 oder keine Zahl → nicht verfügbar (HA prüft
+Selektorgrenzen bei YAML-Instanzen nicht).
 
 **Ausgabe**
 
 - Zustand: Helligkeit in lx (Vorgabe des Nutzers: Schwellen in Helligkeit, nicht in Watt)
+- Zustand in ganzen lx; `einstrahlung_w_m2` mit einer, `pv_leistung_kw` mit drei Nachkommastellen
 - Attribute: `einstrahlung_w_m2`, `pv_leistung_kw` (der verwendete Wert), `kwp`,
   `performance_ratio`, `lux_pro_w_m2` (für die Live-Prüfung in 7.5)
 - `device_class: illuminance`, Einheit `lx`, `state_class: measurement`; Eingabe mit Filter

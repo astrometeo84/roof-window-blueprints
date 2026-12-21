@@ -418,14 +418,18 @@ def warnung():
     return load_blueprint(WARNUNG)
 
 
-def _haus(offen_seit=timedelta(0), kontakt="on", winkel=None, anna="home", ben="home") -> FakeHass:
+def _haus(offen_seit=timedelta(0), kontakt="on", winkel=None, anna="home", ben="home",
+          winkel_seit=None) -> FakeHass:
+    """``winkel_seit``: wie lange der Winkel schon so steht. Standard: seit dem Öffnen,
+    wie im Haus. Ein frischer Wert, der keine Zahl ist, wäre ein kurzer Ausfall und
+    würde überbrückt (``winkel_ueberbrueckung``)."""
     h = (FakeHass()
          .set(KONTAKT, kontakt).seit(KONTAKT, JETZT - offen_seit)
          .set(P1, anna, friendly_name="Anna").set(P2, ben, friendly_name="Ben")
          .set(WETTER, "cloudy")
          .geraet(GERAET, name="Pixel 8", name_by_user="Annas Telefon"))
     if winkel is not None:
-        h.set(WINKEL, winkel)
+        h.set(WINKEL, winkel).seit(WINKEL, JETZT - (offen_seit if winkel_seit is None else winkel_seit))
     return h
 
 
@@ -582,12 +586,120 @@ class TestDachfensterOffenWarnung:
                                         "-6", "unavailable", "x"])
     @pytest.mark.parametrize("minuten", [10, 29, 30, 44, 45, 59, 60, 61])
     def test_trigger_und_variable_rechnen_gleich(self, warnung, winkel, minuten):
-        """Die Stufe steht im Trigger und in der Variable; beide müssen gleich rechnen."""
+        """Die Stufe steht im Trigger und in der Variable; beide müssen gleich rechnen
+        (außerhalb der Überbrückung, siehe test_stufe_ueberbrueckt_nicht)."""
         eingaben = {**MIT_WINKEL, "minuten_kleine_oeffnung": 30, "kleine_oeffnung_bis": 16}
         h = _haus(timedelta(minutes=minuten), winkel=winkel)
         stufe = _vars(warnung, h, {"id": "lange"}, **eingaben)["stufe"]
         zeit = 30 if stufe == "klein" else 45
         assert _lange(warnung, h, **eingaben) is (minuten >= zeit)
+
+    # --- Kurzer Ausfall des Winkelsensors (winkel_ueberbrueckung) ---------
+    # Live-Test 20./21.12.2026: Der Winkel fiel bei ruhendem Fenster ~10 s auf
+    # unavailable; die lange Öffnung meldete genau dann, mit minuten_offen und
+    # ohne Klammer. Startwerte: minuten_offen 45, kleine Öffnung 60, Überbrückung 2.
+    def test_ueberbrueckung_startwert(self, warnung):
+        assert input_default(warnung, "winkel_ueberbrueckung") == 2
+        assert (input_default(warnung, "minuten_offen"),
+                input_default(warnung, "minuten_kleine_oeffnung")) == (45, 60)
+
+    # Jeder Zustand, der keine Zahl ist (ENTWURF 4.4), nicht nur unavailable/unknown.
+    @pytest.mark.parametrize("ausfall", ["unavailable", "unknown", "offen", "", "nan"])
+    def test_kurzer_ausfall_wartet(self, warnung, ausfall):
+        h = _haus(timedelta(minutes=50), winkel=ausfall, winkel_seit=timedelta(minutes=1))
+        assert _lange(warnung, h, **MIT_WINKEL) is False
+        # Gegenprobe: ohne Überbrückung meldete er sofort (unbestimmt → minuten_offen).
+        assert _lange(warnung, h, **MIT_WINKEL, winkel_ueberbrueckung=0) is True
+
+    @pytest.mark.parametrize(("seit", "erwartet"), [
+        (timedelta(minutes=1, seconds=59), False),
+        (timedelta(minutes=2), True),          # Grenze gehört nicht mehr zur Überbrückung
+    ])
+    def test_ueberbrueckung_grenze(self, warnung, seit, erwartet):
+        h = _haus(timedelta(minutes=50), winkel="unavailable", winkel_seit=seit)
+        assert _lange(warnung, h, **MIT_WINKEL) is erwartet
+
+    def test_langer_ausfall_gilt_unbestimmt(self, warnung):
+        h = _haus(timedelta(minutes=50), winkel="unavailable", winkel_seit=timedelta(minutes=3))
+        assert _lange(warnung, h, **MIT_WINKEL) is True
+        assert _vars(warnung, h, {"id": "lange"}, **MIT_WINKEL)["text"] == "Seit 50 Minuten offen."
+
+    def test_null_schaltet_ueberbrueckung_ab(self, warnung):
+        h = _haus(timedelta(minutes=50), winkel="unavailable", winkel_seit=timedelta(seconds=10))
+        assert _lange(warnung, h, **MIT_WINKEL, winkel_ueberbrueckung=0) is True
+
+    def test_rueckkehr_nach_ablauf_ganz_offen(self, warnung):
+        """Fall vom 21.12.: „ganz offen“ kommt zurück, die Zeit ist schon abgelaufen → sofort, mit Klammer."""
+        ausfall = _haus(timedelta(minutes=50), winkel="unavailable", winkel_seit=timedelta(seconds=10))
+        assert _lange(warnung, ausfall, **MIT_WINKEL) is False
+        zurueck = _haus(timedelta(minutes=50), winkel="30", winkel_seit=timedelta(0))
+        assert _lange(warnung, zurueck, **MIT_WINKEL) is True
+        v = _vars(warnung, zurueck, {"id": "lange"}, **MIT_WINKEL)
+        assert v["text"] == "Seit 50 Minuten offen (ganz offen)."
+
+    @pytest.mark.parametrize(("minuten", "erwartet"), [(50, False), (60, True)])
+    def test_rueckkehr_kleine_oeffnung(self, warnung, minuten, erwartet):
+        """Fall vom 20.12. bei 2°: Der Ausfall bei Minute 50 meldet nicht mehr; nach der
+        Rückkehr gilt die Zeit der kleinen Öffnung, und die Klammer stimmt."""
+        ausfall = _haus(timedelta(minutes=minuten), winkel="unavailable",
+                        winkel_seit=timedelta(seconds=10))
+        assert _lange(warnung, ausfall, **MIT_WINKEL) is False
+        zurueck = _haus(timedelta(minutes=minuten), winkel="2", winkel_seit=timedelta(0))
+        assert _lange(warnung, zurueck, **MIT_WINKEL) is erwartet
+        if erwartet:
+            v = _vars(warnung, zurueck, {"id": "lange"}, **MIT_WINKEL)
+            assert v["text"] == "Seit 60 Minuten offen (kleine Öffnung)."
+
+    @pytest.mark.parametrize("leer", ["", None])
+    def test_ohne_winkelsensor_keine_ueberbrueckung(self, warnung, leer):
+        """Ohne gewählten Winkelsensor wird nichts überbrückt, auch wenn es die Entität gibt."""
+        h = _haus(timedelta(minutes=50), winkel="unavailable", winkel_seit=timedelta(seconds=10))
+        assert _lange(warnung, h, winkelsensor=leer) is True
+
+    def test_entitaet_fehlt_gilt_sofort_unbestimmt(self, warnung):
+        h = _haus(timedelta(minutes=50))   # Winkelsensor gewählt, Entität gibt es nicht
+        assert _lange(warnung, h, **MIT_WINKEL) is True
+
+    def test_neustart_unknown_mit_frischem_last_changed(self, warnung):
+        """Prüft die Formel „unknown mit frischem last_changed“; nach einem echten Neustart
+        ist meist auch last_changed des Kontakts frisch, dann zählt die Zeit ohnehin neu."""
+        frisch = _haus(timedelta(minutes=50), winkel="unknown", winkel_seit=timedelta(0))
+        assert _lange(warnung, frisch, **MIT_WINKEL) is False
+        spaeter = _haus(timedelta(minutes=52), winkel="unknown", winkel_seit=timedelta(minutes=2))
+        assert _lange(warnung, spaeter, **MIT_WINKEL) is True
+
+    @pytest.mark.parametrize(("offen", "seit", "erwartet"), [
+        (timedelta(minutes=120), timedelta(seconds=30), True),   # jede Stufe hätte gemeldet
+        (timedelta(minutes=61), timedelta(minutes=1), True),     # Ausfall genau bei Minute 60
+        (timedelta(minutes=61), timedelta(seconds=90), False),   # Ausfall bei 59:30: Zeit steht still
+        (timedelta(minutes=60, seconds=30), timedelta(minutes=1), False),  # nie während des Ausfalls
+    ])
+    def test_waehrend_ueberbrueckung_zaehlt_beginn_des_ausfalls(self, warnung, offen, seit, erwartet):
+        """Wahr nur, wenn das Fenster bei Beginn des Ausfalls schon so lange offen war, dass
+        jede Stufe gemeldet hätte; dann bleibt der Trigger wahr und meldet nicht doppelt."""
+        h = _haus(offen, winkel="unavailable", winkel_seit=seit)
+        assert _lange(warnung, h, **MIT_WINKEL) is erwartet
+
+    def test_restfall_zweite_meldung_in_kauf_genommen(self, warnung):
+        """Ohne gespeicherten Zustand nicht erkennbar, ob schon gemeldet wurde (ENTWURF 4.4)."""
+        zwischen = _haus(timedelta(minutes=50), winkel="unavailable", winkel_seit=timedelta(seconds=30))
+        assert _lange(warnung, zwischen, **MIT_WINKEL) is False
+        spaet = _haus(timedelta(minutes=120), winkel="unavailable", winkel_seit=timedelta(seconds=30))
+        assert _lange(warnung, spaet, **MIT_WINKEL, minuten_kleine_oeffnung=0) is False
+        assert _lange(warnung, spaet, **MIT_WINKEL, minuten_offen=0) is False
+
+    def test_ueberbrueckung_ohne_kontakt_entitaet(self, warnung):
+        h = _haus(timedelta(minutes=120), winkel="unavailable", winkel_seit=timedelta(seconds=30))
+        del h.states[KONTAKT]
+        assert _lange(warnung, h, **MIT_WINKEL) is False
+
+    def test_stufe_ueberbrueckt_nicht(self, warnung):
+        """Die Variable bleibt während eines kurzen Ausfalls „unbestimmt“ (nur die Klammer
+        in den Texten anderer Auslöser). Einziger gewollter Unterschied zum Trigger."""
+        h = _haus(timedelta(minutes=50), winkel="unavailable", winkel_seit=timedelta(seconds=10))
+        v = _vars(warnung, h, {"id": "abend"}, **MIT_WINKEL)
+        assert v["stufe"] == "unbestimmt"
+        assert v["text"] == "Es ist spät, und das Dachfenster ist noch offen."
 
     # --- Meldetexte ---------------------------------------------------------
     def test_minuten_abgerundet(self, warnung):

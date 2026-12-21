@@ -453,6 +453,9 @@ bricht nichts.
 
   Das sind fünf Zahlen-Eingaben, je 0–180°, Schrittweite 0,1. Ihre Anzahl ist festgelegt; eine
   spätere Änderung bricht Einrichtungen (`feat!:`).
+- Ausfall des Winkelsensors überbrücken (`winkel_ueberbrueckung`), im Abschnitt „Winkelsensor
+  (optional)“: 0–10 min, Schrittweite 1, Startwert 2; 0 = aus (entschieden 21.12.2026 nach dem
+  Live-Test: kurze Ausfälle des Bluetooth-Sensors bei ruhendem Fenster).
 - Mindestversion: `min_version: 2024.10.0`. Das Neueste, was der Blueprint braucht, ist die
   Schreibweise `triggers:`/`conditions:`/`actions:` („Renamed in Home Assistant 2024.10“,
   [Automation-YAML](https://www.home-assistant.io/docs/automation/yaml/)); Abschnitte gibt es
@@ -472,7 +475,8 @@ bricht nichts.
   - sonst „Stufe unbestimmt“: in einer Lücke, außerhalb aller Bereiche, im Bereich
     „geschlossen“ bei offenem Kontakt oder wenn der Winkel keine Zahl ist (`unavailable`,
     `unknown`, leer, Text; etwa nach einem Neustart ohne Retain). Dann gilt alles wie ohne
-    Winkelsensor: Meldung „offen“, `minuten_offen` (Startwert 45).
+    Winkelsensor: Meldung „offen“, `minuten_offen` (Startwert 45). Für die lange Öffnung wird
+    ein kurzer Ausfall überbrückt (siehe dort).
 
   „Ganz offen“ wird zuerst geprüft: Überlappen sich die Bereiche trotz Hinweis, gilt „ganz offen“
   (die vorsichtigere Stufe mit der früheren Meldung). Sonst werden die Eingaben nicht
@@ -508,6 +512,28 @@ bricht nichts.
     `minuten_kleine_oeffnung` sagt.
   - Ist die Zeit für „kleine Öffnung“ kleiner als die für „ganz offen“, meldet „kleine Öffnung“
     eben früher.
+  - **Kurzer Ausfall des Winkelsensors** (entschieden 21.12.2026): Ist ein Winkelsensor gewählt
+    und als Entität vorhanden, sein Zustand keine Zahl und sein `last_changed` weniger als
+    `winkel_ueberbrueckung` Minuten her, wartet der Trigger ab. Er ist dann falsch, außer das
+    Fenster war bei Beginn des Ausfalls schon so lange offen, dass jede Stufe gemeldet hätte
+    (beide Zeiten größer als 0 und abgelaufen). Dann bleibt er wahr und meldet nach der Rückkehr
+    nicht noch einmal. Kommt der Winkel zurück, gilt die Regel mit dem echten Winkel; ist die
+    Zeit der Stufe schon abgelaufen, meldet der Trigger sofort, mit der richtigen Klammer.
+    Dauert der Ausfall länger, gilt wie bisher „Stufe unbestimmt“, erkannt zu Beginn der
+    nächsten Minute. Fehlt die Entität, gilt sofort „Stufe unbestimmt“. 0 schaltet die
+    Überbrückung ab.
+    - Die Variable `stufe` überbrückt nicht. Während eines kurzen Ausfalls ist sie „unbestimmt“;
+      das betrifft nur die Klammer in den Texten der anderen Auslöser.
+    - In Kauf genommen: Beginnt der Ausfall nach einer Meldung bei „ganz offen“ oder „Stufe
+      unbestimmt“ zwischen den beiden Zeiten (mit den Startwerten zwischen Minute 45 und 60),
+      oder steht eine der Zeiten auf 0, kommt nach der Rückkehr eine zweite Meldung zur langen
+      Öffnung. Ohne gespeicherten Zustand ist nicht zu erkennen, ob schon gemeldet wurde.
+      Ebenso: Wechselt der Sensor dauerhaft alle paar Sekunden zwischen `unavailable` und
+      `unknown` und steht eine der Zeiten auf 0, ist der Trigger immer im Abwarten, und es kommt
+      keine Meldung zur langen Öffnung. Sind beide Zeiten größer als 0, kommt sie spätestens bei
+      der größeren.
+    - Jeder Wechsel zwischen Nicht-Zahlen (z. B. `unavailable` → `unknown`) setzt `last_changed`
+      neu und verlängert die Überbrückung.
 
   Ohne Winkelsensor heißt das: Meldung, wenn der Kontakt seit 45 min offen ist. Wechselt die
   Stufe, wechselt die Vorlage unter Umständen von falsch auf wahr: Wer zwischen Minute 45 und 60
@@ -716,6 +742,9 @@ bricht nichts.
     Winkelsensor: `minuten_offen` 0, `minuten_kleine_oeffnung` 60 → nach 60 min keine Meldung),
     „kleine Öffnung“ kürzer als „ganz offen“, geschlossener Kontakt (Vorlage falsch). Gegenprobe
     gegen die Regel „ab der größeren Zeit“: bei „kleine Öffnung“ und 45 < t < 60 keine Meldung.
+  - Überbrückung: Ausfall kürzer und länger (Grenze ausschließlich), 0 = aus, Rückkehr nach
+    Ablauf mit Klammer, Entität fehlt, Neustart (`unknown`, frisches `last_changed`), bleibt wahr
+    nach abgelaufener Zeit, Restfall zwischen den Zeiten; die Variable `stufe` überbrückt nicht.
   - Regen: Maximum statt Summe, genau die Schwelle, nur die ersten `regen_stunden` Einträge,
     fehlendes `precipitation`, fehlender Eintrag und leere `forecast`, Bedingung ohne Wirkung.
   - Regen-Helfer: älter / jünger als `last_changed`, ohne `timestamp` (meldet).

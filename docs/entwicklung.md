@@ -234,6 +234,16 @@ geprüft, ob die Tests anschlagen.
 | 6 | CI, PR #12: Pflichteingabe `wetter` in der minimalen Automations-Instanz entfernt (Commit + Revert) – **vom HA-Job nicht erkannt** (grün, nur `ERROR` im Log) | nur `test_fixture_automation_instanzen_passen_zum_blueprint`, `test_fixture_je_automation_blueprint_minimal_und_vollstaendig` |
 | 6 | CI, PR #12: falscher `path` in der Automations-Fixture (Commit + Revert) – **vom HA-Job nicht erkannt** (grün, nur `ERROR` im Log) | nur `test_fixture_automation_instanzen_passen_zum_blueprint`, `test_fixture_je_automation_blueprint_minimal_und_vollstaendig` |
 | 6 | Warnung: zusätzliche Bedingung `{{ false }}` in der `if`-Liste der Regenprüfung – **erst nicht erkannt** (Hinweis `test-manager`, zweite Prüfung), Test nachgeschärft | `test_warnung_vor_jedem_senden_kontakt_neu_geprueft` |
+| 6 | Warnung, Überbrückung: Trigger wartet nie (`warten` immer falsch) | `test_kurzer_ausfall_wartet`, `test_rueckkehr_nach_ablauf_ganz_offen`, `test_rueckkehr_kleine_oeffnung`, `test_neustart_unknown_mit_frischem_last_changed` und 4 weitere |
+| 6 | Warnung, Überbrückung: Grenze `<=` statt `<` | `test_ueberbrueckung_grenze`, `test_neustart_unknown_mit_frischem_last_changed` |
+| 6 | Warnung, Überbrückung: ohne Prüfung `s is not none` (fehlende Entität) | `test_entitaet_fehlt_gilt_sofort_unbestimmt` und 8 weitere (Fehler beim Rendern) |
+| 6 | Warnung, Überbrückung: immer falsch statt „wahr, wenn jede Stufe gemeldet hätte“ (Doppelmeldung) | `test_waehrend_ueberbrueckung_zaehlt_beginn_des_ausfalls` |
+| 6 | Warnung, Überbrückung: `now()` statt Beginn des Ausfalls (feuert während des Ausfalls) | `test_waehrend_ueberbrueckung_zaehlt_beginn_des_ausfalls`, `test_rueckkehr_kleine_oeffnung` |
+| 6 | Warnung, Überbrückung: kleinere statt größerer der beiden Zeiten | `test_kurzer_ausfall_wartet`, `test_waehrend_ueberbrueckung_zaehlt_beginn_des_ausfalls` und 6 weitere |
+| 6 | Warnung, Überbrückung: Zeit 0 nicht beachtet | `test_restfall_zweite_meldung_in_kauf_genommen` |
+| 6 | Warnung, Überbrückung: nur `unavailable`/`unknown` statt jeder Nicht-Zahl – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_kurzer_ausfall_wartet` |
+| 6 | Warnung, Überbrückung: ohne `a is none` (auch Zahlen mit frischem `last_changed` überbrückt) | `test_rueckkehr_nach_ablauf_ganz_offen` |
+| 6 | Warnung, Überbrückung: Abfrage der Winkelentität auch ohne gewählten Winkelsensor | `test_ohne_winkelsensor_keine_ueberbrueckung` |
 | 6 | Nachbau `slugify` ohne typografischen Apostroph | `TestNachbau::test_slugify`, `test_mehrere_geraete_und_geloeschtes_wird_uebersprungen` |
 | 6 | Nachbau `is_number` ohne Prüfung auf endlich | `TestNachbau::test_is_number` |
 | 6 | Nachbau `int` liefert still 0 (wie Jinja) | `TestNachbau::test_int_wie_in_ha` |

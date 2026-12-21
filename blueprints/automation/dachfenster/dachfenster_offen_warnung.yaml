@@ -308,6 +308,22 @@ blueprint:
               step: 0.1
               unit_of_measurement: "°"
               mode: box
+        # Nur für den Trigger „lange“; die Variable stufe überbrückt nicht
+        # (docs/ENTWURF.md 4.4, entschieden 21.12.2026).
+        winkel_ueberbrueckung:
+          name: Ausfall des Winkelsensors überbrücken
+          description: >-
+            Ist der Winkel kurz keine Zahl (z. B. unavailable, unknown), wartet
+            die Meldung zur langen Öffnung bis zu dieser Zeit auf ihn, damit
+            Zeit und Klammer stimmen. 0 = aus.
+          default: 2
+          selector:
+            number:
+              min: 0
+              max: 10
+              step: 1
+              unit_of_measurement: min
+              mode: slider
 
 mode: parallel
 
@@ -323,6 +339,7 @@ trigger_variables:
   kleine_oeffnung_bis: !input kleine_oeffnung_bis
   ganz_offen_von: !input ganz_offen_von
   ganz_offen_bis: !input ganz_offen_bis
+  winkel_ueberbrueckung: !input winkel_ueberbrueckung
 
 triggers:
   - trigger: state
@@ -353,23 +370,48 @@ triggers:
   # nicht. Die Stufe steht hier ein zweites Mal (wie in der Variable stufe):
   # trigger_variables können keine Zustände lesen. Ein Test prüft, dass beide
   # gleich rechnen.
+  # Kurzer Ausfall des Winkels (keine Zahl, last_changed jünger als
+  # winkel_ueberbrueckung, Entität vorhanden): abwarten. Der Trigger ist dann
+  # nur wahr, wenn das Fenster bei Beginn des Ausfalls schon so lange offen
+  # war, dass jede Stufe gemeldet hätte; so bleibt er nach einer Meldung wahr
+  # und meldet nach der Rückkehr nicht doppelt. Die Zeit steht dabei still:
+  # Während eines Ausfalls feuert er nie. Ob vorher schon gemeldet wurde, ist
+  # ohne gespeicherten Zustand sonst nicht erkennbar; eine zweite Meldung
+  # zwischen den beiden Zeiten ist in Kauf genommen (docs/ENTWURF.md 4.4).
+  # Die Variable stufe überbrückt nicht; das ist der einzige gewollte
+  # Unterschied zu ihr. now() in warten nicht hinter eine Bedingung schieben,
+  # die im Zweig warten falsch sein kann: Nur ein tatsächlich ausgewertetes
+  # now() lässt HA jede Minute neu rendern (helpers/event.py, has_time), und
+  # nur so wird ein längerer Ausfall erkannt.
   - trigger: template
     id: lange
     value_template: >-
       {%- set w = winkelsensor if winkelsensor is string else '' %}
       {%- set roh = states(w) if w | length > 0 else '' %}
       {%- set a = roh | float(0) | abs if roh | is_number else none %}
+      {%- set s = states[w] if w | length > 0 else none %}
+      {%- set mo = minuten_offen | float(0) %}
+      {%- set mk = minuten_kleine_oeffnung | float(0) %}
       {%- if a is not none
              and ganz_offen_von | float <= a <= ganz_offen_bis | float %}
-        {%- set m = minuten_offen | float(0) %}
+        {%- set m = mo %}
       {%- elif a is not none
              and kleine_oeffnung_von | float <= a <= kleine_oeffnung_bis | float %}
-        {%- set m = minuten_kleine_oeffnung | float(0) %}
+        {%- set m = mk %}
       {%- else %}
-        {%- set m = minuten_offen | float(0) %}
+        {%- set m = mo %}
       {%- endif %}
-      {{ is_state(kontakt, 'on') and m > 0
-         and (now() - states[kontakt].last_changed).total_seconds() >= m * 60 }}
+      {%- set warten = a is none and s is not none
+            and (now() - s.last_changed).total_seconds()
+                < winkel_ueberbrueckung | float(0) * 60 %}
+      {%- if warten %}
+        {{ is_state(kontakt, 'on') and mo > 0 and mk > 0
+           and (s.last_changed - states[kontakt].last_changed).total_seconds()
+               >= [mo, mk] | max * 60 }}
+      {%- else %}
+        {{ is_state(kontakt, 'on') and m > 0
+           and (now() - states[kontakt].last_changed).total_seconds() >= m * 60 }}
+      {%- endif %}
   # to: "off" ohne from und ohne for: feuert auch bei unknown/unavailable →
   # off, z. B. wenn das Fenster geschlossen wurde, während HA nicht lief.
   - trigger: state
@@ -397,10 +439,13 @@ variables:
   kleine_oeffnung_bis: !input kleine_oeffnung_bis
   ganz_offen_von: !input ganz_offen_von
   ganz_offen_bis: !input ganz_offen_bis
+  winkel_ueberbrueckung: !input winkel_ueberbrueckung
   # ohne | ganz | klein | unbestimmt. „Ganz offen“ zuerst: Überlappen sich die
   # Bereiche, gilt die vorsichtigere Stufe mit der früheren Meldung. Der Zweig
   # „geschlossen“ ändert nichts am Ergebnis (wie eine Lücke) und steht nur der
-  # Lesbarkeit halber da. Gleiche Regel wie im Template-Trigger oben.
+  # Lesbarkeit halber da. Gleiche Regel wie im Template-Trigger oben; einen
+  # kurzen Ausfall des Winkels überbrückt nur der Trigger, hier gilt dann
+  # „unbestimmt“ (betrifft nur die Klammer in Texten anderer Auslöser).
   stufe: >-
     {%- set w = winkelsensor if winkelsensor is string else '' %}
     {%- set roh = states(w) if w | length > 0 else '' %}

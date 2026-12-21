@@ -219,6 +219,7 @@ Startwerte.
 | | `geschlossen_bis` | 1° | zur Übersicht; offener Kontakt in diesem Bereich = Stufe unbestimmt |
 | | `kleine_oeffnung_von`, `_bis` | 2°, 12° | Bereich „kleine Öffnung“ |
 | | `ganz_offen_von`, `_bis` | 15°, 90° | Bereich „ganz offen“ |
+| | `winkel_ueberbrueckung` | 2 min | kurzen Ausfall des Winkels abwarten; 0 = aus |
 
 ### Meldungen
 
@@ -257,6 +258,12 @@ Eine neue ersetzt die alte auf dem Gerät.
   Neustart von Home Assistant beginnt sie neu, die Meldung kommt dann später. Beim Neuladen der
   Automationen kommt sie pünktlich und nicht doppelt. Wer zwischen Minute 45 und 60 von „ganz
   offen“ auf „kleine Öffnung“ stellt, bekommt bei Minute 60 eine zweite Meldung.
+- **Kurzer Ausfall des Winkelsensors:** Ist der Winkel kurz keine Zahl (z. B. `unavailable`),
+  wartet die Meldung zur langen Öffnung bis zu `winkel_ueberbrueckung` Minuten auf ihn und kommt
+  dann mit der richtigen Zeit und Klammer. Fällt der Sensor nach Ablauf der einen, aber vor
+  Ablauf der anderen Zeit aus (mit den Startwerten zwischen Minute 45 und 60) oder steht eine
+  der Zeiten auf 0, kann nach der Rückkehr eine zweite Meldung kommen. Andere Meldungen kommen
+  während des Ausfalls ohne Klammer.
 - **Weggehen:** gemeldet, wenn die letzte der gewählten Personen geht. Fällt nur die Ortung aus
   (`unknown`, `unavailable`), kommt keine Meldung. Gehen zwei Personen fast gleichzeitig, können
   zwei Meldungen kommen; die zweite ersetzt die erste.

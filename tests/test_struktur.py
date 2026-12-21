@@ -536,6 +536,7 @@ WARNUNG_STARTWERTE = {
     "dwd_warnstufe": [], "dwd_warnarten": ["gewitter", "sturm", "regen", "schnee"],
     "winkelsensor": "", "geschlossen_bis": 1, "kleine_oeffnung_von": 2,
     "kleine_oeffnung_bis": 12, "ganz_offen_von": 15, "ganz_offen_bis": 90,
+    "winkel_ueberbrueckung": 2,
 }
 WARNUNG_ABSCHNITTE = {
     "fenster": ({"fensterkontakt", "personen", "empfaenger"}, False),
@@ -544,7 +545,8 @@ WARNUNG_ABSCHNITTE = {
                "regen_pruefintervall"}, False),
     "dwd": ({"dwd_warnstufe", "dwd_warnarten"}, True),
     "winkel": ({"winkelsensor", "geschlossen_bis", "kleine_oeffnung_von",
-                "kleine_oeffnung_bis", "ganz_offen_von", "ganz_offen_bis"}, True),
+                "kleine_oeffnung_bis", "ganz_offen_von", "ganz_offen_bis",
+                "winkel_ueberbrueckung"}, True),
 }
 DWD_TABELLE = {
     "gewitter": [31, 33, 34, 36, 38, 40, 41, 42, 44, 45, 46, 48, 49, 90, 91, 92, 93, 95, 96],
@@ -637,6 +639,7 @@ def test_warnung_selektoren(warnung):
     zahlen = {
         "regen_stunden": (1, 6, 1, "h"), "regen_schwelle": (0.1, 50, 0.1, "mm"),
         "minuten_offen": (0, 480, 5, "min"), "minuten_kleine_oeffnung": (0, 480, 5, "min"),
+        "winkel_ueberbrueckung": (0, 10, 1, "min"),
         **{n: (0, 180, 0.1, "°") for n in ("geschlossen_bis", "kleine_oeffnung_von",
                                            "kleine_oeffnung_bis", "ganz_offen_von", "ganz_offen_bis")},
     }
@@ -680,6 +683,14 @@ def test_warnung_trigger_variables_nur_input(warnung):
     assert tv
     for name, wert in tv.items():
         assert isinstance(wert, tuple) and wert[0] == "INPUT", name
+
+
+def test_warnung_ueberbrueckung_in_trigger_und_ablauf(warnung):
+    """Der Template-Trigger braucht sie (trigger_variables); im Ablauf steht sie wie alle
+    Eingaben ein zweites Mal (variables), weil trigger_variables dort fehlen."""
+    eintrag = ("INPUT", "winkel_ueberbrueckung")
+    assert warnung["trigger_variables"]["winkel_ueberbrueckung"] == eintrag
+    assert warnung["variables"]["winkel_ueberbrueckung"] == eintrag
 
 
 def test_warnung_ausloeser(warnung):

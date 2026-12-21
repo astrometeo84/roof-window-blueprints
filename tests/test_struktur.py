@@ -10,6 +10,7 @@ noch keine gibt, werden sie als übersprungen gemeldet.
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import re
@@ -474,3 +475,312 @@ def test_gitattributes_zeilenenden():
     text = (REPO / ".gitattributes").read_text(encoding="utf-8")
     assert "* text=auto eol=lf" in text
     assert "*.ps1 text eol=crlf" in text
+
+
+# ==========================================================================
+# Automations-Blueprints in der CI-Fixture
+# ==========================================================================
+AUTOMATION_BLUEPRINTS = [p for p in blueprint_dateien() if p.parent.parent.name == "automation"]
+AUTOMATION_INSTANZ_SCHLUESSEL = {"id", "alias", "description", "use_blueprint"}
+
+
+def _automation_instanzen():
+    return [e for e in _fixture("automations.yaml") if "use_blueprint" in e]
+
+
+def test_fixture_automation_instanzen_passen_zum_blueprint():
+    """Laut Quelltext protokolliert HA Fehler einer Automations-Instanz nur
+    (Skill sonnengeometrie, 5); deshalb prüfen wir die Instanzen hier."""
+    instanzen = _automation_instanzen()
+    assert instanzen or not AUTOMATION_BLUEPRINTS
+    for instanz in instanzen:
+        assert set(instanz) <= AUTOMATION_INSTANZ_SCHLUESSEL, set(instanz) - AUTOMATION_INSTANZ_SCHLUESSEL
+        ub = instanz["use_blueprint"]
+        assert set(ub) == {"path", "input"}
+        datei = BLUEPRINT_ORDNER / "automation" / ub["path"]
+        assert datei.is_file(), f"path zeigt ins Leere: {ub['path']}"
+        eingaben = all_inputs(load_blueprint(datei))
+        assert set(ub["input"]) <= set(eingaben), f"keine echte Eingabe: {set(ub['input']) - set(eingaben)}"
+        pflicht = {n for n, e in eingaben.items() if "default" not in e}
+        assert pflicht <= set(ub["input"]), f"Pflichteingabe fehlt: {pflicht - set(ub['input'])}"
+
+
+@pytest.mark.parametrize("datei", AUTOMATION_BLUEPRINTS, ids=_relativ)
+def test_fixture_je_automation_blueprint_minimal_und_vollstaendig(datei):
+    pfad = datei.relative_to(BLUEPRINT_ORDNER / "automation").as_posix()
+    eingaben = all_inputs(load_blueprint(datei))
+    pflicht = {n for n, e in eingaben.items() if "default" not in e}
+    instanzen = [i for i in _automation_instanzen() if i["use_blueprint"]["path"] == pfad]
+    assert [i for i in instanzen if set(i["use_blueprint"]["input"]) == pflicht], \
+        f"keine minimale Instanz für {pfad}"
+    assert [i for i in instanzen if set(i["use_blueprint"]["input"]) == set(eingaben)], \
+        f"keine vollständige Instanz für {pfad}"
+
+
+def test_fixture_automation_ids_eindeutig():
+    ids = [i["id"] for i in _automation_instanzen()]
+    assert len(ids) == len(set(ids)) and all(ids)
+
+
+# ==========================================================================
+# Dachfenster offen – Warnung (docs/ENTWURF.md 4.4)
+# ==========================================================================
+WARNUNG = BLUEPRINT_ORDNER / "automation" / "dachfenster" / "dachfenster_offen_warnung.yaml"
+KONTAKT_INPUT = ("INPUT", "fensterkontakt")
+
+# Äußere Vorgabe aus docs/ENTWURF.md 4.4, hier einmal ausgeschrieben.
+WARNUNG_PFLICHT = {"fensterkontakt", "personen", "empfaenger", "wetter", "regen_helfer"}
+WARNUNG_STARTWERTE = {
+    "abendkontrolle": "22:30:00", "minuten_offen": 45, "minuten_kleine_oeffnung": 60,
+    "regen_stunden": 2, "regen_schwelle": 0.1, "regen_pruefintervall": "/15",
+    "dwd_warnstufe": [], "dwd_warnarten": ["gewitter", "sturm", "regen", "schnee"],
+    "winkelsensor": "", "geschlossen_bis": 1, "kleine_oeffnung_von": 2,
+    "kleine_oeffnung_bis": 12, "ganz_offen_von": 15, "ganz_offen_bis": 90,
+    "winkel_ueberbrueckung": 2,
+}
+WARNUNG_ABSCHNITTE = {
+    "fenster": ({"fensterkontakt", "personen", "empfaenger"}, False),
+    "zeiten": ({"abendkontrolle", "minuten_offen", "minuten_kleine_oeffnung"}, False),
+    "regen": ({"wetter", "regen_helfer", "regen_stunden", "regen_schwelle",
+               "regen_pruefintervall"}, False),
+    "dwd": ({"dwd_warnstufe", "dwd_warnarten"}, True),
+    "winkel": ({"winkelsensor", "geschlossen_bis", "kleine_oeffnung_von",
+                "kleine_oeffnung_bis", "ganz_offen_von", "ganz_offen_bis",
+                "winkel_ueberbrueckung"}, True),
+}
+DWD_TABELLE = {
+    "gewitter": [31, 33, 34, 36, 38, 40, 41, 42, 44, 45, 46, 48, 49, 90, 91, 92, 93, 95, 96],
+    "sturm": [51, 52, 53, 54, 55, 56],
+    "regen": [61, 62, 63, 64, 65, 66],
+    "schnee": [70, 71, 72, 73, 74, 75, 76],
+    "glaette": [84, 85, 86, 87],
+    "tauwetter": [88, 89],
+    "frost": [22, 82],
+    "nebel": [59],
+    "hitze": [247, 248],
+    "uv": [246],
+}
+
+
+@pytest.fixture(scope="module")
+def warnung():
+    return load_blueprint(WARNUNG)
+
+
+def _trigger(bp, trigger_id):
+    treffer = [t for t in bp["triggers"] if t.get("id") == trigger_id]
+    assert len(treffer) == 1, trigger_id
+    return treffer[0]
+
+
+def _zweige(bp):
+    return {z["alias"]: z for z in bp["actions"][0]["choose"]}
+
+
+def _alle_schritte(knoten):
+    """Alle dicts im Ablauf, rekursiv."""
+    if isinstance(knoten, dict):
+        yield knoten
+        for wert in knoten.values():
+            yield from _alle_schritte(wert)
+    elif isinstance(knoten, list):
+        for wert in knoten:
+            yield from _alle_schritte(wert)
+
+
+def _sende_bloecke(bp):
+    return [s for s in _alle_schritte(bp["actions"])
+            if "repeat" in s and any("title" in (a.get("data") or {}) for a in s["repeat"]["sequence"])]
+
+
+def _kontakt_offen(bedingung):
+    return (bedingung.get("condition") == "state" and bedingung.get("entity_id") == KONTAKT_INPUT
+            and bedingung.get("state") == "on")
+
+
+def test_warnung_eingaben_und_pflicht(warnung):
+    eingaben = all_inputs(warnung)
+    assert set(eingaben) == WARNUNG_PFLICHT | set(WARNUNG_STARTWERTE)
+    pflicht = {n for n, e in eingaben.items() if "default" not in e}
+    assert pflicht == WARNUNG_PFLICHT
+    for name, wert in WARNUNG_STARTWERTE.items():
+        assert eingaben[name]["default"] == wert, name
+
+
+def test_warnung_abschnitte(warnung):
+    abschnitte = warnung["blueprint"]["input"]
+    assert set(abschnitte) == set(WARNUNG_ABSCHNITTE)
+    for name, (inhalt, zugeklappt) in WARNUNG_ABSCHNITTE.items():
+        assert set(abschnitte[name]["input"]) == inhalt, name
+        assert abschnitte[name].get("collapsed", False) is zugeklappt, name
+        if zugeklappt:
+            # Blueprint-Schema: jede Eingabe in einem zugeklappten Abschnitt braucht einen Startwert.
+            for eingabe, feld in abschnitte[name]["input"].items():
+                assert "default" in feld, f"{name}/{eingabe}"
+
+
+def _filter(feld, art="entity"):
+    return feld["selector"][art]["filter"]
+
+
+def test_warnung_selektoren(warnung):
+    e = all_inputs(warnung)
+    assert _filter(e["fensterkontakt"]) == [{"domain": "binary_sensor"}]
+    assert _filter(e["personen"]) == [{"domain": "person"}]
+    assert e["personen"]["selector"]["entity"]["multiple"] is True
+    assert _filter(e["empfaenger"], "device") == [{"integration": "mobile_app"}]
+    assert e["empfaenger"]["selector"]["device"]["multiple"] is True
+    assert _filter(e["wetter"]) == [{"domain": "weather"}]
+    assert _filter(e["regen_helfer"]) == [{"domain": "input_datetime"}]
+    assert _filter(e["dwd_warnstufe"]) == [{"integration": "dwd_weather_warnings", "domain": "sensor"}]
+    assert e["dwd_warnstufe"]["selector"]["entity"]["multiple"] is True
+    assert _filter(e["winkelsensor"]) == [{"domain": "sensor"}]
+    assert "time" in e["abendkontrolle"]["selector"]
+    zahlen = {
+        "regen_stunden": (1, 6, 1, "h"), "regen_schwelle": (0.1, 50, 0.1, "mm"),
+        "minuten_offen": (0, 480, 5, "min"), "minuten_kleine_oeffnung": (0, 480, 5, "min"),
+        "winkel_ueberbrueckung": (0, 10, 1, "min"),
+        **{n: (0, 180, 0.1, "°") for n in ("geschlossen_bis", "kleine_oeffnung_von",
+                                           "kleine_oeffnung_bis", "ganz_offen_von", "ganz_offen_bis")},
+    }
+    for name, (lo, hi, schritt, einheit) in zahlen.items():
+        z = e[name]["selector"]["number"]
+        assert (z["min"], z["max"], z["step"], z["unit_of_measurement"]) == (lo, hi, schritt, einheit), name
+
+
+def test_warnung_regenschwelle_nicht_null(warnung):
+    """Bei 0 gälte „Maximum ≥ 0“ immer: jede Öffnung bekäme eine Regenmeldung."""
+    assert all_inputs(warnung)["regen_schwelle"]["selector"]["number"]["min"] > 0
+
+
+def test_warnung_pruefintervall_ist_auswahl(warnung):
+    optionen = all_inputs(warnung)["regen_pruefintervall"]["selector"]["select"]["options"]
+    assert [o["value"] for o in optionen] == ["/5", "/10", "/15", "/30"]
+    assert [o["label"] for o in optionen] == ["alle 5 min", "alle 10 min", "alle 15 min", "alle 30 min"]
+
+
+def test_warnung_dwd_warnarten_und_tabelle(warnung):
+    auswahl = all_inputs(warnung)["dwd_warnarten"]["selector"]["select"]
+    assert auswahl["multiple"] is True
+    assert [o["value"] for o in auswahl["options"]] == list(DWD_TABELLE)
+    vorlage = warnung["variables"]["dwd"]
+    tabelle = re.search(r"set tabelle = (\{.*?\}) %", vorlage, re.S)
+    assert tabelle, "Tabelle der EC_II-Codes nicht gefunden"
+    assert ast.literal_eval(tabelle.group(1)) == DWD_TABELLE
+
+
+def test_warnung_kopf(warnung):
+    assert warnung["blueprint"]["homeassistant"]["min_version"] == "2024.10.0"
+    assert warnung["mode"] == "parallel"
+    for schluessel in ("triggers", "actions"):
+        assert schluessel in warnung, "Schreibweise seit 2024.10"
+    assert "trigger" not in warnung and "action" not in warnung
+
+
+def test_warnung_trigger_variables_nur_input(warnung):
+    """Dort gibt es nur „limited templates“: kein states, kein now."""
+    tv = warnung["trigger_variables"]
+    assert tv
+    for name, wert in tv.items():
+        assert isinstance(wert, tuple) and wert[0] == "INPUT", name
+
+
+def test_warnung_ueberbrueckung_in_trigger_und_ablauf(warnung):
+    """Der Template-Trigger braucht sie (trigger_variables); im Ablauf steht sie wie alle
+    Eingaben ein zweites Mal (variables), weil trigger_variables dort fehlen."""
+    eintrag = ("INPUT", "winkel_ueberbrueckung")
+    assert warnung["trigger_variables"]["winkel_ueberbrueckung"] == eintrag
+    assert warnung["variables"]["winkel_ueberbrueckung"] == eintrag
+
+
+def test_warnung_ausloeser(warnung):
+    assert [t["id"] for t in warnung["triggers"]] == ["weg", "abend", "dwd", "regen", "lange", "zu"]
+    weg = _trigger(warnung, "weg")
+    assert weg == {"trigger": "state", "id": "weg", "entity_id": ("INPUT", "personen"),
+                   "from": "home", "not_to": ["unknown", "unavailable"]}
+    assert _trigger(warnung, "abend") == {"trigger": "time", "id": "abend",
+                                          "at": ("INPUT", "abendkontrolle")}
+    # Ohne to/from: auch reine Attributänderungen lösen aus.
+    assert _trigger(warnung, "dwd") == {"trigger": "state", "id": "dwd",
+                                        "entity_id": ("INPUT", "dwd_warnstufe")}
+    assert _trigger(warnung, "regen") == {"trigger": "time_pattern", "id": "regen",
+                                          "minutes": ("INPUT", "regen_pruefintervall")}
+    lange = _trigger(warnung, "lange")
+    assert set(lange) == {"trigger", "id", "value_template"} and lange["trigger"] == "template"
+    assert "is_state(kontakt, 'on')" in lange["value_template"]
+    assert "last_changed" in lange["value_template"] and "now()" in lange["value_template"]
+    # to: "off" ohne from und ohne for: auch unknown/unavailable → off.
+    assert _trigger(warnung, "zu") == {"trigger": "state", "id": "zu",
+                                       "entity_id": KONTAKT_INPUT, "to": "off"}
+
+
+def test_warnung_vor_jedem_senden_kontakt_neu_geprueft(warnung):
+    zweige = _zweige(warnung)
+    assert len(zweige) == 3
+    regen = zweige["Regenprüfung"]
+    # Ganze Liste genau vergleichen (Befund test-manager): Eine fehlende oder
+    # falsche Bedingung fiele sonst nur in HA auf.
+    assert regen["conditions"] == [
+        {"condition": "trigger", "id": "regen"},
+        {"condition": "state", "entity_id": KONTAKT_INPUT, "state": "on"},
+        {"condition": "template",
+         "value_template": "{{ has_value(wetter) and regen_noch_nicht_gemeldet }}"},
+    ]
+    pruefung = regen["sequence"][1]
+    assert regen["sequence"][0]["action"] == "weather.get_forecasts"
+    # Genau zwei Bedingungen (Hinweis test-manager): Eine zusätzliche dazwischen fiele
+    # sonst nicht auf. Die Regen-Vorlage selbst rendert test_vorlagen.py (_regen_ja);
+    # hier nur ihr Rahmen, damit der Test keine Kopie der Vorlage enthält.
+    assert set(pruefung) == {"if", "then"}, "kein else"
+    regen_angesagt, kontakt = pruefung["if"]
+    assert set(regen_angesagt) == {"alias", "condition", "value_template"}
+    assert (regen_angesagt["alias"], regen_angesagt["condition"]) == ("Regen angesagt", "template")
+    assert kontakt == {"alias": "Fenster noch offen", "condition": "state",
+                       "entity_id": KONTAKT_INPUT, "state": "on"}, \
+        "nach der Vorhersage, direkt vor dem Senden"
+    assert pruefung["then"][0] in _sende_bloecke(warnung)
+    andere = zweige["Weggehen, Abend, DWD, lange Öffnung"]
+    assert andere["conditions"] == [
+        {"condition": "trigger", "id": ["weg", "abend", "dwd", "lange"]},
+        {"condition": "template", "value_template": "{{ melden }}"},
+        {"alias": "Fenster noch offen", "condition": "state", "entity_id": KONTAKT_INPUT, "state": "on"},
+    ]
+    assert andere["sequence"][0] in _sende_bloecke(warnung)
+    assert len(_sende_bloecke(warnung)) == 2
+
+
+def test_warnung_sende_bloecke_gleich(warnung):
+    """Der Block steht zweimal (kein YAML-Anker); beide müssen gleich sein."""
+    a, b = _sende_bloecke(warnung)
+    assert a == b
+    aufruf = a["repeat"]["sequence"]
+    assert a["repeat"]["for_each"] == "{{ dienste }}"
+    assert aufruf == [{"action": "{{ repeat.item }}", "data": {
+        "title": "{{ titel }}", "message": "{{ text }}",
+        "data": {"tag": "{{ tag }}", "priority": "high", "ttl": 0,
+                 "push": {"interruption-level": "time-sensitive"}}}}]
+
+
+def test_warnung_loeschen_und_regen_helfer(warnung):
+    zweige = _zweige(warnung)
+    loeschen = zweige["Fenster geschlossen – Meldung löschen"]
+    assert loeschen["conditions"] == [{"condition": "trigger", "id": "zu"}]
+    assert loeschen["sequence"] == [{"repeat": {"for_each": "{{ dienste }}", "sequence": [
+        {"action": "{{ repeat.item }}",
+         "data": {"message": "clear_notification", "data": {"tag": "{{ tag }}"}}}]}}]
+    regen = zweige["Regenprüfung"]
+    vorhersage = regen["sequence"][0]
+    assert vorhersage["target"] == {"entity_id": ("INPUT", "wetter")}
+    assert vorhersage["data"] == {"type": "hourly"}
+    assert vorhersage["response_variable"] == "vorhersage"
+    setzen = regen["sequence"][1]["then"][-1]
+    assert setzen == {"action": "input_datetime.set_datetime",
+                      "target": {"entity_id": ("INPUT", "regen_helfer")},
+                      "data": {"timestamp": "{{ now().timestamp() }}"}}
+    assert regen["sequence"][1]["then"].index(setzen) == 1, "erst senden, dann setzen"
+
+
+def test_warnung_ohne_yaml_anker():
+    """Anker nur mit Beleg, dass HA sie beim Laden und Import auflöst (Freigabe 17.12.2026)."""
+    text = WARNUNG.read_text(encoding="utf-8")
+    assert not re.search(r"(?m)(:\s|-\s)[&*]\w", text)

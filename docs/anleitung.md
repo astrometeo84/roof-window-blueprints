@@ -167,6 +167,152 @@ steilen Flächen kleiner als bei flachen, im Sommer umgekehrt. Nachrechnen läss
 aktuellen Sonnenstand (Werkzeuge → Zustände → `sun.sun`, Attribute `elevation`,
 `azimuth`) und der Formel in `docs/entwicklung.md`.
 
+## Dachfenster offen – Warnung
+
+Meldung aufs Handy, solange ein Fenster offen ist: wenn die letzte gewählte Person geht, abends
+zur eingestellten Uhrzeit, bei einer DWD-Warnung, wenn Regen angesagt ist und wenn das Fenster
+lange offen steht. Wird es geschlossen, verschwindet die Meldung auf allen Geräten.
+
+**Voraussetzungen:** Home Assistant ab 2024.10; Companion-App auf jedem Empfänger-Gerät;
+Fensterkontakt (`binary_sensor`, an = offen); eine Wetter-Entität mit stündlicher Vorhersage
+(z. B. Met.no); optional die DWD-Integration (Warnwetter) und ein Winkelsensor.
+
+### Einrichten
+
+1. **Helfer anlegen:** Einstellungen → Geräte & Dienste → Helfer → „Helfer erstellen“ →
+   „Datum und/oder Uhrzeit“, Name z. B. „Dachfenster letzte Regenmeldung“, **„Datum und
+   Uhrzeit“** wählen. Je Fenster ein eigener Helfer.
+2. **Blueprint importieren:** Einstellungen → Automationen & Szenen → Blueprints → „Blueprint
+   importieren“ mit der URL
+   `https://github.com/astrometeo84/roof-window-blueprints/blob/main/blueprints/automation/dachfenster/dachfenster_offen_warnung.yaml`.
+   Den vorgeschlagenen Pfad `astrometeo84/dachfenster_offen_warnung` übernehmen; die Datei liegt
+   danach unter `blueprints/automation/astrometeo84/dachfenster_offen_warnung.yaml`. Anders als
+   ein Template-Blueprint steht er danach in der Liste der Blueprints.
+3. **Automation anlegen:** in der Liste den Blueprint öffnen („Automation erstellen“), die
+   Pflichtfelder ausfüllen, speichern. Ein Neuladen ist nicht nötig.
+4. **Aktualisieren:** in der Liste der Blueprints ⋮ → „Erneut importieren“ (oder wie in Schritt 2
+   mit derselben URL und demselben Pfad). Beim Überschreiben lädt Home Assistant die
+   Automationen, die den Blueprint nutzen, selbst neu (laut Quelltext; im Live-Test noch zu
+   bestätigen).
+
+### Eingaben
+
+Pflicht sind Fensterkontakt, Personen, Empfänger, Wetter und Helfer. Alle anderen haben
+Startwerte.
+
+| Abschnitt | Eingabe | Startwert | Bedeutung |
+|---|---|---|---|
+| Fenster und Empfänger | `fensterkontakt` | – | an = offen; entscheidet allein, ob das Fenster offen ist |
+| | `personen` | – | Meldung, wenn die letzte von ihnen das Zuhause verlässt |
+| | `empfaenger` | – | Geräte mit der Companion-App |
+| Abend und lange Öffnung | `abendkontrolle` | 22:30 | Uhrzeit der Abendkontrolle |
+| | `minuten_offen` | 45 min | lange Öffnung: ganz offen, ohne Winkelsensor, Stufe unbestimmt; 0 = aus |
+| | `minuten_kleine_oeffnung` | 60 min | lange Öffnung: kleine Öffnung; 0 = aus |
+| Regen | `wetter` | – | Wetter-Entität mit stündlicher Vorhersage |
+| | `regen_helfer` | – | der Helfer aus Schritt 1 |
+| | `regen_stunden` | 2 h | so viele Stunden der Vorhersage |
+| | `regen_schwelle` | 0,1 mm | Regen, wenn eine Stunde mindestens so viel bringt |
+| | `regen_pruefintervall` | alle 15 min | wie oft die Vorhersage geprüft wird |
+| DWD-Warnungen (optional) | `dwd_warnstufe` | leer | Sensor `…_current_warning_level`; leer = keine DWD-Meldungen |
+| | `dwd_warnarten` | Gewitter, Sturm, Regen, Schnee | nur diese Arten melden |
+| Winkelsensor (optional) | `winkelsensor` | leer | Drehung in Grad; leer = ohne |
+| | `geschlossen_bis` | 1° | zur Übersicht; offener Kontakt in diesem Bereich = Stufe unbestimmt |
+| | `kleine_oeffnung_von`, `_bis` | 2°, 12° | Bereich „kleine Öffnung“ |
+| | `ganz_offen_von`, `_bis` | 15°, 90° | Bereich „ganz offen“ |
+| | `winkel_ueberbrueckung` | 2 min | kurzen Ausfall des Winkels abwarten; 0 = aus |
+
+### Meldungen
+
+Titel „🪟 Dachfenster ist offen“, bei Regen „☔ Dachfenster ist offen“. Mit Winkelsensor steht die
+Stufe in Klammern dahinter, „(kleine Öffnung)“ oder „(ganz offen)“; ist sie unbestimmt, fällt die
+Klammer weg.
+
+| Anlass | Text |
+|---|---|
+| lange Öffnung | „Seit 45 Minuten offen (ganz offen).“ – abgerundet, immer in Minuten |
+| Weggehen | „Anna ist losgegangen, das Dachfenster ist noch offen.“ |
+| Abend | „Es ist spät, und das Dachfenster ist noch offen.“ |
+| DWD | „DWD: STARKES GEWITTER, und das Dachfenster ist offen.“ |
+| Regen | „Regen in den nächsten 2 h angesagt, das Dachfenster ist offen.“ |
+
+Jeder Anlass meldet einmal, es gibt keine Wiederholung. Die Regenprüfung meldet höchstens einmal je
+Öffnung, DWD bei jedem Anstieg der Stufe. Alle Meldungen eines Fensters tragen denselben `tag`:
+Eine neue ersetzt die alte auf dem Gerät.
+
+### Gut zu wissen
+
+- **Der Kontakt entscheidet.** Der Winkel bestimmt nur die Stufe für Text und Zeit der langen
+  Öffnung. Widersprechen sich beide, gilt der Kontakt.
+- **Stufe:** „ganz offen“ wird zuerst geprüft. Bereiche dürfen sich nicht überlappen, und „von“
+  muss kleiner sein als „bis“; der Blueprint prüft das nicht. Überlappen sie sich doch, gilt
+  „ganz offen“. Liegt der Winkel in einer Lücke, im Bereich „geschlossen“ oder ist er keine Zahl,
+  ist die Stufe unbestimmt und es gilt alles wie ohne Winkelsensor.
+- **Winkelsensor:** Er muss Grad liefern; der Blueprint prüft die Einheit nicht. Nach dem Einbau
+  und nach einem Batteriewechsel die Winkel messen und die Bereiche anpassen.
+- **Veralteter Winkel:** Fällt die Weitergabe aus, bleibt der letzte Winkel stehen, und die
+  Meldung nennt schlimmstenfalls eine falsche Stufe. Abhilfe in der Instanz, die den
+  MQTT-Sensor definiert: `expire_after` (der Wert wird dann nach Ablauf `unavailable`); das taugt
+  aber nur, wenn der Winkel auch im Stillstand regelmäßig neu gesendet wird. Sonst die
+  Verfügbarkeit über den Online-Status der zweiten Instanz steuern (`availability`).
+- **Lange Öffnung:** Die Zeit läuft ab dem Öffnen, nicht ab einem Wechsel der Stufe. Sie lässt
+  sich in Schritten von 5 min einstellen. Geprüft wird zu jeder vollen Minute und bei jeder
+  Änderung von Kontakt oder Winkel; die Meldung kommt daher zur nächsten vollen Minute oder sofort
+  nach einer solchen Änderung. Nach einem Neustart von Home Assistant beginnt die Zeit neu, die
+  Meldung kommt dann später. Beim Neuladen der Automationen kommt sie pünktlich und nicht doppelt.
+  Wird die Automation aber erst gespeichert oder neu geladen, wenn das Fenster schon länger als
+  die eingestellte Zeit offen ist, kommt für diese Öffnung keine Meldung zur langen Öffnung mehr.
+  Wer zwischen Minute 45 und 60 von „ganz offen“ auf „kleine Öffnung“ stellt, bekommt bei
+  Minute 60 eine zweite Meldung.
+- **Kurzer Ausfall des Winkelsensors:** Ist der Winkel kurz keine Zahl (z. B. `unavailable`),
+  wartet die Meldung zur langen Öffnung bis zu `winkel_ueberbrueckung` Minuten auf ihn und kommt
+  dann mit der richtigen Zeit und Klammer. Fällt der Sensor nach Ablauf der einen, aber vor
+  Ablauf der anderen Zeit aus (mit den Startwerten zwischen Minute 45 und 60) oder steht eine
+  der Zeiten auf 0, kann nach der Rückkehr eine zweite Meldung kommen. Andere Meldungen kommen
+  während des Ausfalls ohne Klammer. Bluetooth-Winkelsensoren werden auch bei ruhendem Fenster
+  mitunter kurz „nicht verfügbar“; dafür ist die Überbrückung da.
+- **Kontrolle:** Das Logbuch zeigt Sensoren mit Einheit nicht, also auch den Winkel nicht. Zur
+  Kontrolle den Verlauf nutzen.
+- **Weggehen:** gemeldet, wenn die letzte der gewählten Personen geht. Fällt nur die Ortung aus
+  (`unknown`, `unavailable`), kommt keine Meldung. Gehen zwei Personen fast gleichzeitig, können
+  zwei Meldungen kommen; die zweite ersetzt die erste.
+- **Regen:** Betrachtet werden die ersten Stunden der Vorhersage; sie beginnt zur laufenden oder
+  zur nächsten vollen Stunde. Gezählt wird nur die Menge in mm, das größte Stundenmaß, nicht die
+  Summe. Ist die Wetter-Entität nicht verfügbar, gibt es keine Regenmeldung, ohne Hinweis.
+- **Helfer „Letzte Regenmeldung“:** Ein neu angelegter Helfer steht auf heute 00:00. Ein Fenster,
+  das schon seit gestern offen ist, bekommt am Tag der Einrichtung deshalb keine Regenmeldung. Ein
+  Helfer nur mit Uhrzeit führt bei Regen zu einer Meldung in **jedem** Prüfintervall, ebenso ein
+  gelöschter Helfer. Mit einem gemeinsamen Helfer für zwei Fenster unterdrückt die Regenmeldung
+  des einen die des anderen.
+- **DWD:** Der Zustand des DWD-Sensors zählt alle Warnarten, auch Frost und Hitze; der Blueprint
+  nur die gewählten. Gemeldet wird bei jedem Anstieg (z. B. Stufe 1 → 3). Ist keine Warnart
+  gewählt, meldet DWD nie. Fällt der Sensor kurz aus oder wird die Integration neu geladen,
+  meldet eine laufende Warnung erneut. Endet eine Warnung und beginnt zugleich eine gleich hohe,
+  kommt keine Meldung. Ein neuer DWD-Code wird erst gemeldet, wenn er in die Tabelle im
+  Blueprint aufgenommen ist. Nur den Sensor `…_current_warning_level` wählen, nicht
+  `…_advance_warning_level`.
+- **Empfänger:** Der Dienst `notify.mobile_app_…` entsteht aus dem Namen, den die Companion-App
+  meldet, nicht aus dem in Home Assistant vergebenen Anzeigenamen.
+  - Zwei Geräte mit gleichem Namen treffen dasselbe Telefon; in der App unterschiedlich benennen.
+  - Fehlt der Dienst eines gewählten Geräts (z. B. App entfernt), bricht der Lauf ab, und die
+    übrigen Geräte bekommen nichts. Ein Gerät, das es in Home Assistant gar nicht mehr gibt, wird
+    übersprungen.
+  - Wird ein Gerät aus der Auswahl entfernt, während eine Meldung steht, löscht das Schließen sie
+    dort nicht mehr.
+  - iOS: Das Löschen wirkt laut Doku der App mitunter nur, wenn die App kürzlich benutzt wurde.
+- Der hausweite Pause-Helfer gilt hier nicht: Die Warnung kommt immer.
+
+### Fehlersuche
+
+Automation öffnen → ⋮ → **Traces**. Jeder Lauf zeigt den Auslöser (`weg`, `abend`, `dwd`,
+`regen`, `lange`, `zu`), die berechneten Variablen (`stufe`, `melden`, `dienste`, `text`) und
+welcher Zweig lief. Bei der Regenprüfung steht dort auch die Antwort der Vorhersage.
+
+- Keine Meldung bei offenem Fenster: Stand der Kontakt beim Senden auf `on`? Ist `dienste`
+  leer (Gerät nicht gefunden)?
+- Fehler „Action notify.mobile_app_… not found“: Name des Geräts in der Companion-App prüfen,
+  unter Werkzeuge → Aktionen nach `notify.mobile_app_` suchen.
+- Regenmeldung in jedem Intervall: Helfer ohne Datum oder gelöscht (siehe oben).
+
 ## Beschattung (in Vorbereitung)
 
 Der Blueprint ist noch nicht gebaut. Beschrieben ist er in `docs/ENTWURF.md` Abschnitt 4.3. Die Maße

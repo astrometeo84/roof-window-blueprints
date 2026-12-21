@@ -402,6 +402,12 @@ ohne `default`; das sind Fensterkontakt, Personen, Empfänger, Wetter-Entität u
 (Grundlage für den Struktur-Test „Pflicht = ohne `default`“ und die Minimalinstanz der
 CI-Fixture).
 
+Die Eingaben stehen in fünf Abschnitten (entschieden 17.12.2026): „Fenster und Empfänger“
+(`fenster`: Fensterkontakt, Personen, Empfänger), „Abend und lange Öffnung“ (`zeiten`), „Regen“
+(`regen`), „DWD-Warnungen (optional)“ (`dwd`, zugeklappt) und „Winkelsensor (optional)“
+(`winkel`, zugeklappt). Die Namen der Abschnitte stehen nicht in den Einrichtungen; sie zu ändern
+bricht nichts.
+
 - Fensterkontakt (`fensterkontakt`; `binary_sensor`, `on` = offen), Pflicht
 - Personen (`personen`; `person`, mehrere möglich), Pflicht. Gemeldet wird nur, wenn die letzte
   der gewählten Personen geht (siehe Verhalten, Weggehen); nicht über `zone.home`.
@@ -410,7 +416,8 @@ CI-Fixture).
   Blueprint nichts. Ersetzt den festen Benachrichtigungsdienst aus Anhang A.
 - Wetter-Entität (`wetter`) mit stündlicher Vorhersage (Met.no), Pflicht
 - Vorhersagezeitraum (`regen_stunden`; 1–6 h, Schrittweite 1, Startwert 2)
-- Regenschwelle (`regen_schwelle`; mm, Schrittweite 0,1, Startwert 0,1)
+- Regenschwelle (`regen_schwelle`; mm, 0,1–50, Schrittweite 0,1, Startwert 0,1). Minimum 0,1,
+  weil bei 0 jede Öffnung eine Regenmeldung bekäme (Abschnitt 8).
 - Prüfintervall Regen (`regen_pruefintervall`; Auswahl `/5`, `/10`, `/15`, `/30` mit Beschriftung
   „alle 5 min“ usw., Startwert `/15`). Eine Auswahl statt einer Zahl, weil `time_pattern` keine
   Vorlagen annimmt, wohl aber `!input`
@@ -437,14 +444,18 @@ CI-Fixture).
   ([Blueprint-Schema](https://www.home-assistant.io/docs/blueprint/schema/)). Startwerte aus den
   Messwerten in Abschnitt 2 (geschlossen 0,0°, kleiner Spalt 4,4°, weit offen 23,5°, ganz
   aufgeklappt ca. 50°, Putzstellung 79°):
-  - Winkelsensor (`winkelsensor`; `sensor`, Grad), leer = ohne Winkelsensor
+  - Winkelsensor (`winkelsensor`; `sensor`, Grad), Startwert `""`; `""` und `None` heißen
+    „ohne Winkelsensor“
   - Winkel für „geschlossen“: bis 1° (`geschlossen_bis`)
   - Bereich „kleine Öffnung“: von 2°, bis 12° (`kleine_oeffnung_von`, `kleine_oeffnung_bis`)
   - Bereich „ganz offen“: von 15°, bis 90° (`ganz_offen_von`, `ganz_offen_bis`; schließt ganz
     aufgeklappt und Putzstellung ein)
 
-  Das sind fünf Zahlen-Eingaben. Ihre Anzahl ist festgelegt; eine spätere Änderung bricht
-  Einrichtungen (`feat!:`).
+  Das sind fünf Zahlen-Eingaben, je 0–180°, Schrittweite 0,1. Ihre Anzahl ist festgelegt; eine
+  spätere Änderung bricht Einrichtungen (`feat!:`).
+- Ausfall des Winkelsensors überbrücken (`winkel_ueberbrueckung`), im Abschnitt „Winkelsensor
+  (optional)“: 0–10 min, Schrittweite 1, Startwert 2; 0 = aus (entschieden 21.12.2026 nach dem
+  Live-Test: kurze Ausfälle des Bluetooth-Sensors bei ruhendem Fenster).
 - Mindestversion: `min_version: 2024.10.0`. Das Neueste, was der Blueprint braucht, ist die
   Schreibweise `triggers:`/`conditions:`/`actions:` („Renamed in Home Assistant 2024.10“,
   [Automation-YAML](https://www.home-assistant.io/docs/automation/yaml/)); Abschnitte gibt es
@@ -464,7 +475,8 @@ CI-Fixture).
   - sonst „Stufe unbestimmt“: in einer Lücke, außerhalb aller Bereiche, im Bereich
     „geschlossen“ bei offenem Kontakt oder wenn der Winkel keine Zahl ist (`unavailable`,
     `unknown`, leer, Text; etwa nach einem Neustart ohne Retain). Dann gilt alles wie ohne
-    Winkelsensor: Meldung „offen“, `minuten_offen` (Startwert 45).
+    Winkelsensor: Meldung „offen“, `minuten_offen` (Startwert 45). Für die lange Öffnung wird
+    ein kurzer Ausfall überbrückt (siehe dort).
 
   „Ganz offen“ wird zuerst geprüft: Überlappen sich die Bereiche trotz Hinweis, gilt „ganz offen“
   (die vorsichtigere Stufe mit der früheren Meldung). Sonst werden die Eingaben nicht
@@ -481,9 +493,12 @@ CI-Fixture).
 - Auslöser: Weggehen, Abendkontrolle, DWD-Warnung, Regenprüfung und lange Öffnung; dazu das
   Schließen, das nur die Meldung löscht
 - **Weggehen**: Gemeldet wird nur, wenn die letzte der gewählten Personen geht. Auslöser: Eine
-  gewählte Person verlässt das Zuhause (State-Trigger `from: home`, wie Anhang A). Bedingung:
-  Keine der gewählten Personen ist mehr `home`. Nicht über `zone.home`. Mit einer einzigen Person
-  verhält sich das wie Anhang A.
+  gewählte Person verlässt das Zuhause (State-Trigger `from: home`, wie Anhang A, dazu
+  `not_to: [unknown, unavailable]`: Fällt nur die Ortung aus, kommt kein „ist losgegangen“).
+  Bedingung: Keine der gewählten Personen ist mehr `home`, und `trigger.to_state` ist nicht
+  `None` (eine entfernte Person meldet nicht). Nicht über `zone.home`. Mit einer einzigen Person
+  verhält sich das wie Anhang A. Gehen zwei Personen fast gleichzeitig, sehen beide Läufe „keiner
+  mehr home“; zwei Meldungen, die zweite ersetzt die erste (harmlos).
 - **Lange Öffnung**: Die Zeit läuft ab dem Öffnen (`last_changed` des Kontakts), nicht ab einem
   Stufenwechsel. Eine einzige Regel: Gemeldet wird, wenn die Zeit der aktuellen Stufe größer als
   0 ist und die Öffnung mindestens so lange dauert. Zeit der Stufe ist `minuten_kleine_oeffnung`
@@ -497,6 +512,28 @@ CI-Fixture).
     `minuten_kleine_oeffnung` sagt.
   - Ist die Zeit für „kleine Öffnung“ kleiner als die für „ganz offen“, meldet „kleine Öffnung“
     eben früher.
+  - **Kurzer Ausfall des Winkelsensors** (entschieden 21.12.2026): Ist ein Winkelsensor gewählt
+    und als Entität vorhanden, sein Zustand keine Zahl und sein `last_changed` weniger als
+    `winkel_ueberbrueckung` Minuten her, wartet der Trigger ab. Er ist dann falsch, außer das
+    Fenster war bei Beginn des Ausfalls schon so lange offen, dass jede Stufe gemeldet hätte
+    (beide Zeiten größer als 0 und abgelaufen). Dann bleibt er wahr und meldet nach der Rückkehr
+    nicht noch einmal. Kommt der Winkel zurück, gilt die Regel mit dem echten Winkel; ist die
+    Zeit der Stufe schon abgelaufen, meldet der Trigger sofort, mit der richtigen Klammer.
+    Dauert der Ausfall länger, gilt wie bisher „Stufe unbestimmt“, erkannt zu Beginn der
+    nächsten Minute. Fehlt die Entität, gilt sofort „Stufe unbestimmt“. 0 schaltet die
+    Überbrückung ab.
+    - Die Variable `stufe` überbrückt nicht. Während eines kurzen Ausfalls ist sie „unbestimmt“;
+      das betrifft nur die Klammer in den Texten der anderen Auslöser.
+    - In Kauf genommen: Beginnt der Ausfall nach einer Meldung bei „ganz offen“ oder „Stufe
+      unbestimmt“ zwischen den beiden Zeiten (mit den Startwerten zwischen Minute 45 und 60),
+      oder steht eine der Zeiten auf 0, kommt nach der Rückkehr eine zweite Meldung zur langen
+      Öffnung. Ohne gespeicherten Zustand ist nicht zu erkennen, ob schon gemeldet wurde.
+      Ebenso: Wechselt der Sensor dauerhaft alle paar Sekunden zwischen `unavailable` und
+      `unknown` und steht eine der Zeiten auf 0, ist der Trigger immer im Abwarten, und es kommt
+      keine Meldung zur langen Öffnung. Sind beide Zeiten größer als 0, kommt sie spätestens bei
+      der größeren.
+    - Jeder Wechsel zwischen Nicht-Zahlen (z. B. `unavailable` → `unknown`) setzt `last_changed`
+      neu und verlängert die Überbrückung.
 
   Ohne Winkelsensor heißt das: Meldung, wenn der Kontakt seit 45 min offen ist. Wechselt die
   Stufe, wechselt die Vorlage unter Umständen von falsch auf wahr: Wer zwischen Minute 45 und 60
@@ -564,6 +601,12 @@ CI-Fixture).
     einem Neustart von `unavailable` auf eine laufende Warnung wechselt; ob dieser Wechsel nach
     dem Start überhaupt einen Trigger erreicht, ist UNBELEGT, Abschnitt 8). Ein Sensor `unavailable` hat ohnehin keine
     `warning_<n>_*`-Attribute.
+  - Ist `to_state` `None` (Entität entfernt) oder `unknown`/`unavailable`, ist seine Stufe 0:
+    keine Meldung (entschieden 17.12.2026).
+  - In Kauf genommen (entschieden 17.12.2026): Fällt der Sensor kurz aus oder wird die
+    Integration neu geladen (`from_state` `None`), meldet eine laufende Warnung erneut. Endet eine
+    Warnung und beginnt im selben Abruf eine gleich hohe gewählte, ist das kein Anstieg, also
+    keine Meldung.
   - Optionen der Auswahl (Wert, Beschriftung, EC_II-Codes; Quelle: DWD, „Warnungen (WW/WU)“, Stand
     01.02.2024, [warning_codes_pdf](https://www.dwd.de/DE/leistungen/opendata/help/warnungen/warning_codes_pdf.pdf),
     verlinkt aus der [Integrations-Doku](https://www.home-assistant.io/integrations/dwd_weather_warnings/)):
@@ -595,10 +638,12 @@ CI-Fixture).
     dass ein nicht verfügbares Ziel den Aufruf nicht scheitern lässt, steht in der
     [Skript-Doku](https://www.home-assistant.io/docs/scripts/), was dann in der Antwort steht,
     ist UNBELEGT.
-  - Betrachtet werden die ersten `regen_stunden` Einträge. Regen ja, wenn das **Maximum** (nicht
-    die Summe) von `precipitation` mindestens `regen_schwelle` ist; ein fehlendes
-    `precipitation` zählt als 0. Nur die Menge in mm zählt, die Liste der Bedingungen aus Anhang
-    A (`rainy`, `pouring`, …) entfällt. Anhang A vergleicht mit `> 0.1`.
+  - Betrachtet werden die ersten `regen_stunden` Einträge (`regen_stunden | int`, der Wert kann als
+    `2.0` ankommen). Der erste Eintrag beginnt zur laufenden oder nächsten vollen Stunde (L7).
+    Regen ja, wenn das **Maximum** (nicht die Summe) von `precipitation` mindestens
+    `regen_schwelle` ist; ein fehlendes `precipitation` und `precipitation: null` zählen als 0.
+    Nur die Menge in mm zählt, die Liste der Bedingungen aus Anhang A (`rainy`, `pouring`, …)
+    entfällt. Anhang A vergleicht mit `> 0.1`.
   - Gemeldet wird nur, wenn der Regen-Helfer älter ist als die Öffnung:
     `state_attr(regen_helfer, 'timestamp') < as_timestamp(<kontakt>.last_changed)`. Nicht
     `as_datetime(states(regen_helfer))`: Das ist ohne Zeitzone und lässt sich nicht mit
@@ -637,6 +682,9 @@ CI-Fixture).
   Geräts (`device_attr(…, 'name')`), nicht der in HA vergebene Anzeigename (`name_by_user`). Die
   Notify-Entitäten von `mobile_app` kennen nur Titel und Text, kein `data` (Quelltext
   `mobile_app/notify.py`); `tag`, `clear_notification` und die iOS-Daten gehen nur über den Dienst.
+  Ein gewähltes Gerät, das es im Geräteregister nicht mehr gibt (`device_attr` ist `None`), wird
+  übersprungen; sonst bräche der Lauf ab, und die übrigen Geräte bekämen nichts (entschieden
+  17.12.2026).
 - `mode: parallel`, damit gleichzeitige Auslöser (z. B. Abendkontrolle und Regenprüfung um 22:30)
   nicht wegfallen. Direkt vor dem Senden prüft jeder Warnlauf den Kontakt noch einmal; so bleibt
   zwischen Löschen und einer verspäteten Warnung nur ein Wettlauf von Millisekunden. Treffen zwei
@@ -681,7 +729,9 @@ CI-Fixture).
   Regenmeldung in jedem Prüfintervall.
 - Wetter-Entität nicht verfügbar: keine Regenmeldung, ohne Hinweis.
 - DWD: Der Zustand des Sensors zählt alle Warnarten, der Blueprint nur die gewählten. Ein neuer
-  DWD-Code wird erst nach Aufnahme in die Tabelle gemeldet.
+  DWD-Code wird erst nach Aufnahme in die Tabelle gemeldet. `dwd_warnarten: []` heißt: DWD meldet
+  nie. Kurzer Ausfall oder Neuladen meldet eine laufende Warnung erneut.
+- Regen: Die Vorhersage beginnt zur laufenden oder nächsten vollen Stunde (L7).
 
 **Prüfung**
 
@@ -692,6 +742,9 @@ CI-Fixture).
     Winkelsensor: `minuten_offen` 0, `minuten_kleine_oeffnung` 60 → nach 60 min keine Meldung),
     „kleine Öffnung“ kürzer als „ganz offen“, geschlossener Kontakt (Vorlage falsch). Gegenprobe
     gegen die Regel „ab der größeren Zeit“: bei „kleine Öffnung“ und 45 < t < 60 keine Meldung.
+  - Überbrückung: Ausfall kürzer und länger (Grenze ausschließlich), 0 = aus, Rückkehr nach
+    Ablauf mit Klammer, Entität fehlt, Neustart (`unknown`, frisches `last_changed`), bleibt wahr
+    nach abgelaufener Zeit, Restfall zwischen den Zeiten; die Variable `stufe` überbrückt nicht.
   - Regen: Maximum statt Summe, genau die Schwelle, nur die ersten `regen_stunden` Einträge,
     fehlendes `precipitation`, fehlender Eintrag und leere `forecast`, Bedingung ohne Wirkung.
   - Regen-Helfer: älter / jünger als `last_changed`, ohne `timestamp` (meldet).
@@ -717,16 +770,17 @@ CI-Fixture).
   klein schreiben, alles außer `a-z0-9` → `_`, doppelte `_` zusammenfassen, `_` an den Rändern
   weg. Testfälle: „Jörg’s Handy“ → `jorgs_handy` (typografischer Apostroph, typisch für
   iPhone-Namen), „Jörg's Handy“ → `jorg_s_handy`, „Straße“ → `strasse`, Leerzeichen und
-  Bindestrich → `_`. Bestätigung live (Abschnitt 8, L5).
+  Bindestrich → `_`. Live bestätigt am 17.12.2026 (Abschnitt 8, L5).
 - Nur live (Skill `ha-testen`): keine Wiederholung, „je Öffnung“, Ersetzen per `tag`. Ein
   HA-Testgerüst wäre eine neue Abhängigkeit.
 - CI-Fixture (`tests/fixtures/automations.yaml`): erfundene Geräte-ID für die Empfänger und
   erfundene Entitäts-ID für den Regen-Helfer (kein `input_datetime:` in
-  `tests/fixtures/configuration.yaml`). Minimalinstanz mit den fünf Pflichteingaben. Der CI-Lauf
-  zeigt, ob HA die Instanz damit ohne Warnung lädt (`check_config` sucht vermutlich nicht, ob
-  Entitäten und Geräte existieren), ob ein State-Trigger mit `entity_id: []` lädt und ob der
-  leere Startwert des Winkelsensors im Entitäts-Selektor angenommen wird. `min_version` selbst
-  kann der CI-Lauf mit aktuellem HA nicht prüfen.
+  `tests/fixtures/configuration.yaml`). Minimalinstanz mit den fünf Pflichteingaben. Der HA-Job der CI
+  wird bei Fehlern einer Automations-Instanz nicht rot (Gegenprobe PR #12, 6.1); ob die Instanzen
+  sauber laden, zeigt nur das Log des Jobs (keine Zeile `ERROR:`; im Endstand von PR #12
+  belegt: Erfundene Entitäten und Geräte, `entity_id: []` und der leere Startwert des
+  Winkelsensors ergeben keine Meldung). `min_version` selbst kann der CI-Lauf mit aktuellem HA
+  nicht prüfen.
 
 **Bewusst nicht aus CA v2 übernommen**
 
@@ -842,9 +896,16 @@ Integrationen sind in `check_config` nur Warnungen; deshalb läuft die Prüfung 
 Abschnitt 5): **falscher `path` → rot** und **unbekannter Schlüssel in einer Instanz → grün**
 (nur die Tests rot) sind belegt; dass eine fehlende Pflichteingabe ebenso rot wird, folgt nur
 aus dem Quelltext (nicht gegengeprüft).
-Bei Automations-Blueprints ist es nach dem Quelltext vermutlich ähnlich
-(Annahme, Gegenprobe in Etappe 6). Vorlagen wertet `check_config` gar nicht aus. Die eigentliche
-Sicherung sind deshalb die Tests (`tests/test_struktur.py`, `tests/test_vorlagen.py`).
+Bei Automations-Blueprints wird der Job **nie** rot, auch nicht mit `--fail-on-warnings`
+(Gegenprobe in PR #12 am 17.12.2026, HA 2026.12.2, je Commit und Revert): Eine fehlende
+Pflichteingabe (Lauf 50115195730) und ein falscher `path` (Läufe 50115648023 und 50115649983)
+ließen den HA-Job grün, nur die Tests wurden rot. `check_config` schreibt dann nur
+`ERROR:homeassistant.components.automation:Failed to generate automation from blueprint: Missing
+input wetter` bzw. `… Failed to load blueprint: Unable to find dachfenster/gibt_es_nicht.yaml`
+ins Log und endet mit 0; die Automation validiert mit `raise_on_errors=False` (Skill
+`sonnengeometrie` Abschnitt 5). Der Endstand (Lauf 50115959355) hat im Log des HA-Jobs keine
+Zeile mit ERROR, WARNING oder CRITICAL. Vorlagen wertet `check_config` gar nicht aus. Die
+eigentliche Sicherung sind deshalb die Tests (`tests/test_struktur.py`, `tests/test_vorlagen.py`).
 
 `frenck/action-home-assistant@v1` reicht `--fail-on-warnings` nicht durch. Der Job macht deshalb
 selbst, was die Action macht: `secrets.yaml` nach `ha/` kopieren, Image ziehen, mit
@@ -1246,96 +1307,70 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
   EC_II-Code, Trigger sieht Attributänderungen), Weggehen (nur die letzte der gewählten
   Personen), Meldetexte (abgerundet, immer Minuten), Pflichteingaben und Fixture,
   `min_version: 2024.10.0`, Testgerüst, `slugify` ohne neue Abhängigkeit; siehe 4.4.
+- ~~Live-Tests L5–L7~~ erledigt am 17.12.2026 (Nutzer, Entwicklerwerkzeuge):
+  - **L5 `slugify`:** „Jörg’s Handy“ → `jorgs_handy`, „Jörg's Handy“ → `jorg_s_handy`,
+    „Straße“ → `strasse`, wie erwartet. Die Werte sind Testfälle in `TestNachbau`.
+  - **L6 Helfer:** `input_datetime.set_datetime` mit `timestamp: "{{ now().timestamp() }}"`
+    behält die Nachkommastellen (z. B. `…616.983086`).
+  - **L7 Vorhersage:** `weather.get_forecasts` (`hourly`) liefert `{<entität>: {forecast:
+    [...]}}`; `datetime` in UTC als ISO-Text; der erste Eintrag beginnt zur vollen Stunde
+    (laufende oder nächste); `precipitation` ist eine Zahl und kann ganzzahlig sein (`0`).
+- ~~Warnung (4.4), Randfälle vom 16.12.2026~~ entschieden am 17.12.2026, siehe 4.4:
+  Weggehen mit `not_to: [unknown, unavailable]`; `to_state` `None` → beim DWD Stufe 0, beim
+  Weggehen keine Meldung; DWD-`to_state` `unavailable` → Stufe 0; erneute DWD-Meldung nach
+  kurzem Ausfall oder Neuladen in Kauf genommen; gleich hohe Folgewarnung meldet nicht (in Kauf
+  genommen); `regen_schwelle` ab 0,1, Winkel 0–180° in Schritten von 0,1, `winkelsensor`
+  Startwert `""`; `regen_stunden | int`; `precipitation: null` zählt 0; zwei Personen zugleich
+  harmlos; `dwd_warnarten: []` in der Anleitung; Lücken im Prüfplan und Testgerüst in Etappe 6
+  umgesetzt (`docs/entwicklung.md`). Neu dazu: Ein Empfänger-Gerät, das es nicht mehr gibt, wird
+  übersprungen; die Eingaben stehen in fünf Abschnitten.
+- ~~Live-Test der Warnung (PR #12)~~ erledigt vom 18. bis 21.12.2026 (Nutzer, HA 2026.11,
+  Android). Das Protokoll war vor und nach den Tests ohne Einträge. Bestanden:
+  - **Import und Eingaben:** Import vom Zweig, Automation aktiviert. Nicht gesetzte Eingaben
+    (`winkelsensor`, `dwd_warnstufe`) speichert HA nicht, es gelten die Startwerte.
+  - **Dienstname:** Die `slugify`-Vorlage stimmt mit der `notify`-Aktion überein.
+  - **Lange Öffnung:** Meldung nach der eingestellten Zeit. Neuladen nach 2 min ändert den
+    Zeitpunkt nicht, Neuladen nach 7 min löst keine zweite Meldung aus.
+  - **Winkel:** kleine Öffnung (10 min, Klammer „kleine Öffnung“), ganz offen (5 min, Klammer
+    „ganz offen“).
+  - **Überbrückung** (`winkel_ueberbrueckung` = 2): Bei einem kurzen Ausfall wartet die Meldung
+    und kommt nach der Rückkehr mit Klammer. Bei einem längeren Ausfall kommt sie nach Ablauf
+    „unbestimmt“, ohne Klammer. Ein Ausfall nach der Meldung löst keine zweite aus.
+  - **Löschen** beim Schließen unter Android, jedes Mal.
+  - **Abendkontrolle** pünktlich zur eingestellten Uhrzeit.
+  - **Weggehen:** Geht die erste von zwei Personen, kommt keine Meldung. Geht die letzte, kommt
+    eine Meldung mit Namen. Ein Wechsel `home` → `unknown` löst keinen Lauf aus.
+  - **Regen ohne angesagten Regen:** Vorhersage abgerufen, nichts gesendet, Helfer unverändert.
+  - **DWD** (Zustand von Hand gesetzt): Eine gewählte Art löst eine Meldung aus. Eine nicht
+    gewählte Art mit höherer Stufe löst keine aus, eine sinkende Stufe ebenfalls nicht.
+  - **Neustart:** Das Fenster wurde während des Neustarts geschlossen. Nach dem Start löst
+    `unknown` → `off` den Auslöser „zu“ aus, die Meldung wird gelöscht.
+  - Beobachtungen, in die Anleitung übernommen („Gut zu wissen“): Zeiten in Schritten von
+    5 min; Auswertung zu jeder vollen Minute und bei jeder Änderung von Kontakt oder Winkel;
+    Speichern oder Neuladen nach Ablauf der Zeit meldet diese Öffnung nicht mehr (Template-Trigger
+    feuert nur beim Wechsel von falsch auf wahr); Bluetooth-Winkelsensoren werden bei ruhendem
+    Fenster kurz „nicht verfügbar“; das Logbuch zeigt Sensoren mit Einheit nicht.
 - Warnung (4.4), offen:
-  - Live-Tests vor oder in Etappe 6 (Nutzer, Entwicklerwerkzeuge; nur Werte bzw. „stimmt“ oder
-    „stimmt nicht“ zurückmelden, keine Entitäts-IDs):
-    - **L5 `slugify`.** Unter Vorlage `{{ slugify("Jörg’s Handy") }} | {{ slugify("Jörg's Handy") }}
-      | {{ slugify("Straße") }}` auswerten. Erwartet: `jorgs_handy | jorg_s_handy | strasse`.
-    - **L6 Genauigkeit des Regen-Helfers.** Einen Test-Helfer mit Datum und Uhrzeit anlegen, unter
-      Aktionen `input_datetime.set_datetime` mit `timestamp: "{{ now().timestamp() }}"`
-      ausführen, dann `{{ state_attr('<test-helfer>', 'timestamp') }}` auswerten. Erwartet: ein
-      Wert mit Nachkommastellen; nach einem Neustart eine ganze Zahl.
-    - **L7 Vorhersage.** Unter Aktionen `weather.get_forecasts` mit `type: hourly` ausführen.
-      Erwartet: `{weather.…: {forecast: [...]}}`. Zurückmelden: Ist der erste Eintrag die
-      laufende Stunde, und hat jeder Eintrag `precipitation`?
-    - **L8 DWD.** Bei der nächsten echten Warnung am Sensor `…_current_warning_level`
-      `warning_count` und je Warnung `_type`, `_level` und `_name` ablesen. Erwartet: `_type`
-      und `_level` als Zahl, `_type` aus der Tabelle in 4.4. Nur diese Werte zurückmelden, ohne
-      Region.
-  - Neue Randfälle (beim Eintragen am 16.12.2026 gefunden; festlegen spätestens in Etappe 6):
-    - Weggehen: Der State-Trigger `from: home` feuert auch bei `home` → `unknown` oder
-      `unavailable` (z. B. Ortung einer Person fällt aus). Ist dann keine gewählte Person mehr
-      `home`, kommt eine Meldung „ist losgegangen“. Mit `not_to: [unknown, unavailable]`
-      ausschließen oder in Kauf nehmen?
-    - DWD: Fällt der Sensor kurz aus (`unavailable`) und kommt mit derselben Warnung zurück, zählt
-      das als Anstieg von 0 und meldet erneut. Folge der Entscheidung zu `unknown`/`unavailable`;
-      in Kauf nehmen oder auf die Zeit nach einem Neustart beschränken?
-    - DWD: Endet eine Warnung und beginnt im selben Abruf eine gleich hohe gewählte, ist das kein
-      Anstieg, also keine Meldung. In Kauf genommen?
-  - Neue Randfälle aus der Prüfung am 16.12.2026 (`ha-experte`, `test-manager`; festlegen
-    spätestens in Etappe 6, vor den Tests):
-    - `to_state` `None`: Ohne `to` feuert der DWD-Trigger auch, wenn die Entität entfernt wird;
-      `from: home` feuert, wenn eine Person entfernt wird, die gerade `home` ist. Dann scheitern
-      `trigger.to_state.attributes` bzw. `.name`. Vorschlag: Stufe 0 bzw. keine Meldung.
-      `to_state` `unavailable` beim DWD ebenso festlegen (Vorschlag: Stufe 0, keine Meldung).
-    - DWD-Integration neu laden: Entität wird entfernt und neu angelegt (`from_state` `None`); bei
-      laufender Warnung zählt das als Anstieg und meldet erneut. Derselbe Fall wie der kurze
-      Ausfall oben.
-    - DWD nach einem Neustart: Ist der Sensor schon geladen, bevor die Automation ihre Trigger
-      anhängt, gibt es kein Ereignis und keine Meldung (Annahme, UNBELEGT). Live-Test: Neustart
-      bei aktiver gewählter Warnung, im Trace nachsehen; nur „Trace ja/nein, Meldung ja/nein“
-      zurückmelden.
-    - `regen_schwelle` 0: „Maximum ≥ 0“ gilt immer, jede Öffnung bekommt eine Regenmeldung.
-      Vorschlag: `min: 0.1` im Selektor. Dazu fehlen Minimum, Maximum und Schritt der fünf
-      Winkel-Eingaben und der genaue leere Startwert von `winkelsensor` (`""` oder `None`).
-    - Datentypen: `regen_stunden` kann als `2.0` ankommen; `forecast[:…]` wirft dann, und der
-      Text lautet „2.0 h“. Vorschlag: mit `| int` lesen.
-    - `precipitation: null` (Schlüssel da, Wert `None`): `map(attribute=…, default=0)` greift
-      nicht, `max` wirft. Vorschlag: `None` zählt als 0.
-    - Zwei Personen gehen fast gleichzeitig: Zwei Läufe (`mode: parallel`) sehen beide „keiner
-      mehr home“, zwei Meldungen, die zweite ersetzt die erste per `tag`. Harmlos, festhalten.
-    - `dwd_warnarten: []` heißt: DWD meldet nie. In der Anleitung nennen.
-    - Lücken im Prüfplan (4.4, Prüfung), vor den Tests ergänzen:
-      - lange Öffnung: Grenze 44:59 → falsch, 45:00 → wahr; „unbestimmt“ (Lücke, `unavailable`)
-        nutzt `minuten_offen`; Kontakt `unavailable` → falsch
-      - Abrunden an einem Wert, an dem Runden anders wäre (45 min 40 s → „45“)
-      - Dienstname mit einem Gerät, dessen `name_by_user` vom `name` abweicht
-      - `has_value(wetter)` falsch → kein Regen; weniger Einträge als `regen_stunden`;
-        Gleichstand Helfer = `last_changed` (fest auf `<`); „von“ > „bis“ trifft nie
-      - Struktur-Tests auch für Weggehen-Trigger, `time_pattern` mit Optionen und Startwert,
-        Abendkontrolle, Template-Trigger und die erneute Kontaktprüfung vor dem Senden
-      - CI-Fixture: auch eine vollständige Instanz (Abschnitt `winkel` mit Sensor,
-        `dwd_warnstufe` belegt, alle Zeiten)
-      - `tag` genau als Entitäts-ID des Kontakts mit `.` → `_`, ohne Präfix, bestätigen
-    - Testgerüst, zusätzlich zu 4.4: `trigger.id`, `to_state`/`from_state` auch `None`; `now()`
-      mit Zeitzone (Differenz als `timedelta`, `.timestamp()`); `as_timestamp` für `datetime`
-      und Text; `states[...]` für eine fehlende Entität `None`; `is_number` lehnt `nan`/`inf`
-      ab; `device_attr` für eine unbekannte ID `None`; Template-Variablen in `variables:`
-      (bisher `NotImplementedError` in `blueprint_variablen`), falls Stufe oder Text dort
-      stehen. Der `slugify`-Nachbau deckt die Umschrift von `unidecode` (Ø, æ, ł) und
-      `unknown` bei leerem Ergebnis nicht ab; den Umfang in `TestNachbau` ausdrücklich begrenzen.
-  - Live-Test in Etappe 6: Automationen neu laden, während das Fenster offen ist und die lange
-    Öffnung noch nicht erreicht ist. Erwartet: Die Meldung kommt pünktlich und nur einmal.
+  - **L8 DWD.** Bei der nächsten echten Warnung am Sensor `…_current_warning_level`
+    `warning_count` und je Warnung `_type`, `_level` und `_name` ablesen. Erwartet: `_type` und
+    `_level` als Zahl, `_type` aus der Tabelle in 4.4. Nur diese Werte zurückmelden, ohne Region.
+  - DWD nach einem Neustart: Ist der Sensor schon geladen, bevor die Automation ihre Trigger
+    anhängt, gibt es kein Ereignis und keine Meldung (Annahme, UNBELEGT). Live-Test: Neustart bei
+    aktiver gewählter Warnung, im Trace nachsehen; nur „Trace ja/nein, Meldung ja/nein“
+    zurückmelden.
+  - **Regen mit angesagtem Regen** (Regentag): Erwartet: eine Meldung je Öffnung, der Helfer
+    „Letzte Regenmeldung“ wird gesetzt, im nächsten Prüfintervall keine zweite Meldung.
   - ~~Live-Tests L1–L4~~ erledigt am 09.12.2026, Ergebnisse in Abschnitt 2 und 4.4: Kontakt
     schaltet bei 2,0° (L1, Startwert „ganz offen“ deshalb bis 90°); Kontakt nach Neustart von
     selbst zurück, kein Start-Auslöser nötig (L2); letzter Winkel bleibt bei ausgefallener
     Weitergabe stehen (L3, Anleitung); Ersetzen und Löschen per `tag` unter Android (L4).
-  - Noch offene Live-Tests (Nutzer, Skill `ha-testen`; nur Zustände und Zeiten zurückmelden,
+  - Noch offener Live-Test (Nutzer, Skill `ha-testen`; nur Zustände und Zeiten zurückmelden,
     keine Entitäts-IDs):
-    - **iOS: Ersetzen und Löschen per `tag`.** Unter Entwicklerwerkzeuge → Aktionen an ein
-      iOS-Gerät eine Meldung mit `data: {tag: test}` senden, dann eine zweite mit demselben `tag`
-      und anderem Text, dann `message: clear_notification` mit `tag: test`. Erwartet: Die zweite
-      Meldung ersetzt die erste, das Löschen entfernt sie; eventuell nur, wenn die App kürzlich
-      offen war.
-    - **Dienstname aus dem Gerätenamen.** Mit dem Live-Test des Blueprints: unter
-      Entwicklerwerkzeuge → Vorlage `{{ slugify('mobile_app_' ~ device_attr(ID, 'name')) }}` je
-      Gerät auswerten und mit den Diensten `notify.mobile_app_…` unter Aktionen vergleichen (der
-      Dienst hängt am Namen aus der Registrierung der App, nicht am Geräteregister). Erwartet:
-      gleich. Nur „stimmt“ oder „stimmt nicht“ zurückmelden.
-    - **Löschen bei `unknown` → `off`.** Meldung bei offenem Fenster stehen lassen, HA beenden,
-      Fenster schließen, HA starten. Erwartet: Nach dem Start (gut 1 min) wechselt der Kontakt von
-      `unknown` auf `off`, die Automation läuft (Trace) und die Meldung verschwindet. Bis dahin
-      Annahme.
+    - **iOS: Ersetzen und Löschen per `tag`** (bisher kein Gerät vorhanden). Unter
+      Einstellungen → Werkzeuge → Reiter Aktionen an ein iOS-Gerät eine Meldung mit
+      `data: {tag: test}` senden, dann eine zweite mit demselben `tag` und anderem Text, dann
+      `message: clear_notification` mit `tag: test`. Erwartet: Die zweite Meldung ersetzt die
+      erste, das Löschen entfernt sie; eventuell nur, wenn die App kürzlich offen war.
 - ~~Erforderliche Prüfungen auf dem Release-PR~~ entschieden: schließen und wieder öffnen (6.7)
 - ~~`bump-minor-pre-major`~~ entschieden: `true` (6.3)
 

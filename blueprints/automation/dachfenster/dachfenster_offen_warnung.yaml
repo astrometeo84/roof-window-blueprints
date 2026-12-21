@@ -1,0 +1,677 @@
+# Version: 0.0.0 # x-release-please-version
+#
+# Die Zeile darüber pflegt release-please automatisch. Die Markierung
+# "x-release-please-version" nicht entfernen; scripts/check_version.py
+# prüft beim Release, dass sie zum Tag passt.
+#
+# Verbindlich ist docs/ENTWURF.md Abschnitt 4.4. Die Tests in
+# tests/test_vorlagen.py rendern die Vorlagen unten direkt aus dieser Datei;
+# was hier als Kommentar begründet ist, bitte nicht „aufräumen“.
+blueprint:
+  name: Dachfenster offen – Warnung
+  description: >-
+    Meldet aufs Handy (Companion-App), wenn ein Fenster offen ist und
+    **die letzte gewählte Person geht**, **abends** zur eingestellten Uhrzeit,
+    bei einer **DWD-Warnung** der gewählten Arten, wenn **Regen angesagt** ist
+    oder wenn das Fenster **lange offen** steht. Wird das Fenster geschlossen,
+    verschwindet die Meldung auf allen Geräten.
+
+
+    **Der Fensterkontakt entscheidet**, ob das Fenster offen ist. Ein
+    optionaler Winkelsensor bestimmt nur die Stufe („kleine Öffnung“ oder „ganz
+    offen“) für Meldetext und Zeit der langen Öffnung.
+
+
+    **Keine Wiederholung:** Jeder Auslöser meldet einmal; die Regenprüfung
+    höchstens einmal je Öffnung. Alle Meldungen eines Fensters ersetzen
+    einander auf dem Gerät (gleicher `tag`).
+
+
+    **Gut zu wissen:** Der Helfer „Letzte Regenmeldung“ ist ein
+    `input_datetime` **mit Datum und Uhrzeit**, je Fenster ein eigener. Ein
+    neu angelegter Helfer steht auf heute 00:00; ein schon offenes Fenster
+    bekommt am Tag der Einrichtung deshalb keine Regenmeldung. Die Geräte in
+    der Companion-App unterschiedlich benennen. Anleitung: docs/anleitung.md.
+  domain: automation
+  author: astrometeo84
+  # Eigene Zeile, weil zu lang für yamllint (allow-non-breakable-words).
+  source_url: >-
+    https://github.com/astrometeo84/roof-window-blueprints/blob/main/blueprints/automation/dachfenster/dachfenster_offen_warnung.yaml
+  homeassistant:
+    # Das Neueste ist die Schreibweise triggers:/conditions:/actions: (2024.10);
+    # Abschnitte gibt es seit 2024.6, weather.get_forecasts seit 2023.12
+    # (docs/ENTWURF.md 4.4).
+    min_version: 2024.10.0
+  # Fünf Abschnitte nur für die Oberfläche: Ihre Namen stehen nicht in den
+  # Einrichtungen, ein Umbenennen bricht also nichts. Die Namen der Eingaben
+  # dagegen sind festgelegt (docs/ENTWURF.md 4.4); umbenennen = feat!:.
+  input:
+    fenster:
+      name: Fenster und Empfänger
+      icon: mdi:window-open-variant
+      input:
+        fensterkontakt:
+          name: Fensterkontakt
+          description: >-
+            Kontakt am Fenster, an = offen. Er allein entscheidet, ob das
+            Fenster offen ist.
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+        personen:
+          name: Personen
+          description: >-
+            Gemeldet wird, wenn die letzte der gewählten Personen das Zuhause
+            verlässt.
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: person
+        empfaenger:
+          name: Empfänger
+          description: >-
+            Geräte mit der Companion-App. Jedes bekommt die Meldungen. Geräte
+            mit gleichem Namen treffen dasselbe Telefon; in der App
+            unterschiedlich benennen.
+          selector:
+            device:
+              multiple: true
+              filter:
+                - integration: mobile_app
+    zeiten:
+      name: Abend und lange Öffnung
+      icon: mdi:clock-outline
+      input:
+        abendkontrolle:
+          name: Uhrzeit Abendkontrolle
+          description: Ist das Fenster zu dieser Uhrzeit offen, kommt eine Meldung.
+          default: "22:30:00"
+          selector:
+            time: {}
+        minuten_offen:
+          name: Lange Öffnung – offen
+          description: >-
+            Meldung, wenn das Fenster so lange offen ist. Gilt für „ganz offen“,
+            ohne Winkelsensor und wenn die Stufe unbestimmt ist. 0 = aus.
+          default: 45
+          selector:
+            number:
+              min: 0
+              max: 480
+              step: 5
+              unit_of_measurement: min
+              mode: box
+        minuten_kleine_oeffnung:
+          name: Lange Öffnung – kleine Öffnung
+          description: >-
+            Wie oben, für „kleine Öffnung“ (nur mit Winkelsensor). 0 = aus.
+          default: 60
+          selector:
+            number:
+              min: 0
+              max: 480
+              step: 5
+              unit_of_measurement: min
+              mode: box
+    regen:
+      name: Regen
+      icon: mdi:weather-pouring
+      input:
+        wetter:
+          name: Wetter
+          description: >-
+            Wetter-Entität mit stündlicher Vorhersage (z. B. Met.no). Ist sie
+            nicht verfügbar, gibt es keine Regenmeldung.
+          selector:
+            entity:
+              filter:
+                - domain: weather
+        regen_helfer:
+          name: Helfer „Letzte Regenmeldung“
+          description: >-
+            input_datetime mit Datum UND Uhrzeit, je Fenster ein eigener. Er
+            merkt sich die letzte Regenmeldung, damit je Öffnung höchstens eine
+            kommt, auch über einen Neustart.
+          selector:
+            entity:
+              filter:
+                - domain: input_datetime
+        regen_stunden:
+          name: Vorhersagezeitraum
+          description: >-
+            So viele Stunden der Vorhersage werden betrachtet (ab der laufenden
+            oder nächsten vollen Stunde).
+          default: 2
+          selector:
+            number:
+              min: 1
+              max: 6
+              step: 1
+              unit_of_measurement: h
+              mode: slider
+        regen_schwelle:
+          name: Regenschwelle
+          description: >-
+            Regen ja, wenn eine Stunde im Zeitraum mindestens so viel Regen
+            bringt (Maximum, nicht Summe).
+          default: 0.1
+          # min 0.1: Bei 0 gälte „Maximum ≥ 0“ immer, jede Öffnung bekäme eine
+          # Regenmeldung (docs/ENTWURF.md 8).
+          selector:
+            number:
+              min: 0.1
+              max: 50
+              step: 0.1
+              unit_of_measurement: mm
+              mode: box
+        # Eine Auswahl statt einer Zahl: time_pattern nimmt keine Vorlagen an,
+        # wohl aber !input (docs/ENTWURF.md 4.4).
+        regen_pruefintervall:
+          name: Prüfintervall Regen
+          default: "/15"
+          selector:
+            select:
+              options:
+                - value: "/5"
+                  label: alle 5 min
+                - value: "/10"
+                  label: alle 10 min
+                - value: "/15"
+                  label: alle 15 min
+                - value: "/30"
+                  label: alle 30 min
+    dwd:
+      name: DWD-Warnungen (optional)
+      icon: mdi:alert-outline
+      collapsed: true
+      input:
+        # Startwert [] statt "": Eine leere Liste besteht die Prüfung der
+        # Entitäts-IDs im State-Trigger, "" nicht (docs/ENTWURF.md 4.4).
+        dwd_warnstufe:
+          name: DWD-Warnstufe
+          description: >-
+            Sensor „…_current_warning_level“ der DWD-Integration. Leer = keine
+            DWD-Meldungen.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - integration: dwd_weather_warnings
+                  domain: sensor
+        dwd_warnarten:
+          name: DWD-Warnarten
+          description: >-
+            Nur diese Warnarten lösen eine Meldung aus. Keine gewählt = DWD
+            meldet nie.
+          default:
+            - gewitter
+            - sturm
+            - regen
+            - schnee
+          selector:
+            select:
+              multiple: true
+              options:
+                - value: gewitter
+                  label: Gewitter
+                - value: sturm
+                  label: Sturm (Windböen bis Orkan)
+                - value: regen
+                  label: Regen (Stark- und Dauerregen)
+                - value: schnee
+                  label: Schnee (Schneefall, Schneeverwehung)
+                - value: glaette
+                  label: Glätte und Glatteis
+                - value: tauwetter
+                  label: Tauwetter
+                - value: frost
+                  label: Frost
+                - value: nebel
+                  label: Nebel
+                - value: hitze
+                  label: Hitze
+                - value: uv
+                  label: UV-Index
+    winkel:
+      name: Winkelsensor (optional)
+      icon: mdi:angle-acute
+      collapsed: true
+      input:
+        winkelsensor:
+          name: Winkelsensor
+          description: >-
+            Drehung des Fensters in Grad. Leer = ohne Winkelsensor. Der Wert
+            sollte nach Ablauf ungültig werden, wenn keine Nachricht mehr kommt
+            (Anleitung).
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+        geschlossen_bis:
+          name: „Geschlossen“ bis
+          description: >-
+            Zur Übersicht der Messwerte. Ist der Kontakt offen, der Winkel aber
+            in diesem Bereich, gilt die Stufe als unbestimmt, wie in einer
+            Lücke. Kein Fehler.
+          default: 1
+          selector:
+            number:
+              min: 0
+              max: 180
+              step: 0.1
+              unit_of_measurement: "°"
+              mode: box
+        kleine_oeffnung_von:
+          name: „Kleine Öffnung“ von
+          default: 2
+          selector:
+            number:
+              min: 0
+              max: 180
+              step: 0.1
+              unit_of_measurement: "°"
+              mode: box
+        kleine_oeffnung_bis:
+          name: „Kleine Öffnung“ bis
+          default: 12
+          selector:
+            number:
+              min: 0
+              max: 180
+              step: 0.1
+              unit_of_measurement: "°"
+              mode: box
+        ganz_offen_von:
+          name: „Ganz offen“ von
+          default: 15
+          selector:
+            number:
+              min: 0
+              max: 180
+              step: 0.1
+              unit_of_measurement: "°"
+              mode: box
+        ganz_offen_bis:
+          name: „Ganz offen“ bis
+          description: >-
+            Bereiche dürfen sich nicht überlappen. Tun sie es doch, gilt
+            „ganz offen“.
+          default: 90
+          selector:
+            number:
+              min: 0
+              max: 180
+              step: 0.1
+              unit_of_measurement: "°"
+              mode: box
+        # Nur für den Trigger „lange“; die Variable stufe überbrückt nicht
+        # (docs/ENTWURF.md 4.4, entschieden 21.12.2026).
+        winkel_ueberbrueckung:
+          name: Ausfall des Winkelsensors überbrücken
+          description: >-
+            Ist der Winkel kurz keine Zahl (z. B. unavailable, unknown), wartet
+            die Meldung zur langen Öffnung bis zu dieser Zeit auf ihn, damit
+            Zeit und Klammer stimmen. 0 = aus.
+          default: 2
+          selector:
+            number:
+              min: 0
+              max: 10
+              step: 1
+              unit_of_measurement: min
+              mode: slider
+
+mode: parallel
+
+# Nur !input: Hier gibt es nur „limited templates“, kein states und kein now.
+# trigger_variables stehen im Ablauf NICHT zur Verfügung (automation/entity.py);
+# die Eingaben stehen deshalb unter variables: ein zweites Mal. Nicht „aufräumen“.
+trigger_variables:
+  kontakt: !input fensterkontakt
+  winkelsensor: !input winkelsensor
+  minuten_offen: !input minuten_offen
+  minuten_kleine_oeffnung: !input minuten_kleine_oeffnung
+  kleine_oeffnung_von: !input kleine_oeffnung_von
+  kleine_oeffnung_bis: !input kleine_oeffnung_bis
+  ganz_offen_von: !input ganz_offen_von
+  ganz_offen_bis: !input ganz_offen_bis
+  winkel_ueberbrueckung: !input winkel_ueberbrueckung
+
+triggers:
+  - trigger: state
+    id: weg
+    entity_id: !input personen
+    from: home
+    # Ortung fällt aus (home → unknown/unavailable): kein „ist losgegangen“.
+    not_to:
+      - unknown
+      - unavailable
+  - trigger: time
+    id: abend
+    at: !input abendkontrolle
+  # Ohne to und from: feuert auch bei reinen Attributänderungen. Nötig, weil
+  # eine gewählte Warnart dazukommen kann, ohne dass sich der Zustand ändert.
+  # Gemeldet wird nur bei einem Anstieg (Variable dwd).
+  - trigger: state
+    id: dwd
+    entity_id: !input dwd_warnstufe
+  - trigger: time_pattern
+    id: regen
+    minutes: !input regen_pruefintervall
+  # Lange Öffnung als Template-Trigger statt for:. Er feuert beim Wechsel von
+  # falsch auf wahr und wird zu Beginn jeder Minute neu ausgewertet. Beim
+  # Neuladen bleibt last_changed erhalten (pünktlich, nicht doppelt); ein
+  # for: begänne neu. is_state(kontakt, 'on') muss drinstehen, sonst ist die
+  # Vorlage bei geschlossenem Fenster schon wahr und feuert nach dem Öffnen
+  # nicht. Die Stufe steht hier ein zweites Mal (wie in der Variable stufe):
+  # trigger_variables können keine Zustände lesen. Ein Test prüft, dass beide
+  # gleich rechnen.
+  # Kurzer Ausfall des Winkels (keine Zahl, last_changed jünger als
+  # winkel_ueberbrueckung, Entität vorhanden): abwarten. Der Trigger ist dann
+  # nur wahr, wenn das Fenster bei Beginn des Ausfalls schon so lange offen
+  # war, dass jede Stufe gemeldet hätte; so bleibt er nach einer Meldung wahr
+  # und meldet nach der Rückkehr nicht doppelt. Die Zeit steht dabei still:
+  # Während eines Ausfalls feuert er nie. Ob vorher schon gemeldet wurde, ist
+  # ohne gespeicherten Zustand sonst nicht erkennbar; eine zweite Meldung
+  # zwischen den beiden Zeiten ist in Kauf genommen (docs/ENTWURF.md 4.4).
+  # Die Variable stufe überbrückt nicht; das ist der einzige gewollte
+  # Unterschied zu ihr. now() in warten nicht hinter eine Bedingung schieben,
+  # die im Zweig warten falsch sein kann: Nur ein tatsächlich ausgewertetes
+  # now() lässt HA jede Minute neu rendern (helpers/event.py, has_time), und
+  # nur so wird ein längerer Ausfall erkannt.
+  - trigger: template
+    id: lange
+    value_template: >-
+      {%- set w = winkelsensor if winkelsensor is string else '' %}
+      {%- set roh = states(w) if w | length > 0 else '' %}
+      {%- set a = roh | float(0) | abs if roh | is_number else none %}
+      {%- set s = states[w] if w | length > 0 else none %}
+      {%- set mo = minuten_offen | float(0) %}
+      {%- set mk = minuten_kleine_oeffnung | float(0) %}
+      {%- if a is not none
+             and ganz_offen_von | float <= a <= ganz_offen_bis | float %}
+        {%- set m = mo %}
+      {%- elif a is not none
+             and kleine_oeffnung_von | float <= a <= kleine_oeffnung_bis | float %}
+        {%- set m = mk %}
+      {%- else %}
+        {%- set m = mo %}
+      {%- endif %}
+      {%- set warten = a is none and s is not none
+            and (now() - s.last_changed).total_seconds()
+                < winkel_ueberbrueckung | float(0) * 60 %}
+      {%- if warten %}
+        {{ is_state(kontakt, 'on') and mo > 0 and mk > 0
+           and (s.last_changed - states[kontakt].last_changed).total_seconds()
+               >= [mo, mk] | max * 60 }}
+      {%- else %}
+        {{ is_state(kontakt, 'on') and m > 0
+           and (now() - states[kontakt].last_changed).total_seconds() >= m * 60 }}
+      {%- endif %}
+  # to: "off" ohne from und ohne for: feuert auch bei unknown/unavailable →
+  # off, z. B. wenn das Fenster geschlossen wurde, während HA nicht lief.
+  - trigger: state
+    id: zu
+    entity_id: !input fensterkontakt
+    to: "off"
+
+# Werden beim Start jedes Laufs berechnet, der Reihe nach; spätere sehen die
+# früheren (helpers/script_variables.py). Alles, was auf trigger.to_state
+# zugreift, prüft vorher trigger.id: Bei Zeit-Auslösern gibt es kein to_state.
+variables:
+  kontakt: !input fensterkontakt
+  personen: !input personen
+  empfaenger: !input empfaenger
+  wetter: !input wetter
+  regen_helfer: !input regen_helfer
+  regen_stunden: !input regen_stunden
+  regen_schwelle: !input regen_schwelle
+  dwd_warnarten: !input dwd_warnarten
+  winkelsensor: !input winkelsensor
+  minuten_offen: !input minuten_offen
+  minuten_kleine_oeffnung: !input minuten_kleine_oeffnung
+  geschlossen_bis: !input geschlossen_bis
+  kleine_oeffnung_von: !input kleine_oeffnung_von
+  kleine_oeffnung_bis: !input kleine_oeffnung_bis
+  ganz_offen_von: !input ganz_offen_von
+  ganz_offen_bis: !input ganz_offen_bis
+  winkel_ueberbrueckung: !input winkel_ueberbrueckung
+  # ohne | ganz | klein | unbestimmt. „Ganz offen“ zuerst: Überlappen sich die
+  # Bereiche, gilt die vorsichtigere Stufe mit der früheren Meldung. Der Zweig
+  # „geschlossen“ ändert nichts am Ergebnis (wie eine Lücke) und steht nur der
+  # Lesbarkeit halber da. Gleiche Regel wie im Template-Trigger oben; einen
+  # kurzen Ausfall des Winkels überbrückt nur der Trigger, hier gilt dann
+  # „unbestimmt“ (betrifft nur die Klammer in Texten anderer Auslöser).
+  stufe: >-
+    {%- set w = winkelsensor if winkelsensor is string else '' %}
+    {%- set roh = states(w) if w | length > 0 else '' %}
+    {%- set a = roh | float(0) | abs if roh | is_number else none %}
+    {%- if w | length == 0 %}ohne
+    {%- elif a is none %}unbestimmt
+    {%- elif ganz_offen_von | float <= a <= ganz_offen_bis | float %}ganz
+    {%- elif kleine_oeffnung_von | float <= a <= kleine_oeffnung_bis | float %}klein
+    {%- elif a <= geschlossen_bis | float %}unbestimmt
+    {%- else %}unbestimmt
+    {%- endif %}
+  # Abgerundet: Die Meldung nennt nie mehr Zeit als tatsächlich vergangen ist.
+  minuten_seit: >-
+    {%- set k = states[kontakt] %}
+    {{ ((now() - k.last_changed).total_seconds() // 60) | int
+       if k is not none else 0 }}
+  # Gleicher tag für alle Meldungen eines Fensters: Eine neue ersetzt die alte,
+  # zwei Fenster stören sich nicht.
+  tag: "{{ kontakt | replace('.', '_') }}"
+  # Je Gerät ein Dienst, gebildet wie in HA aus dem Gerätenamen (nicht dem
+  # Anzeigenamen name_by_user). Die Notify-Entitäten von mobile_app kennen
+  # kein data (tag, clear_notification), deshalb der Dienst. Ein Gerät, das es
+  # nicht mehr gibt, wird übersprungen; sonst bräche der Lauf ab und die
+  # übrigen Geräte bekämen nichts.
+  dienste: >-
+    {%- set ns = namespace(liste=[]) %}
+    {%- for geraet in ([empfaenger] if empfaenger is string else empfaenger) %}
+      {%- set name = device_attr(geraet, 'name') %}
+      {%- if name %}
+        {%- set ns.liste = ns.liste
+              + ['notify.' ~ slugify('mobile_app_' ~ name)] %}
+      {%- endif %}
+    {%- endfor %}
+    {{ ns.liste }}
+  # Stufe der gewählten Warnarten vor und nach der Änderung. Maßgeblich ist
+  # nicht der Zustand des Sensors (Maximum aller Arten, auch Frost und Hitze).
+  # EC_II-Codes nach DWD „Warnungen (WW/WU)“, Stand 01.02.2024; ein neuer
+  # Code wird bis zur Aufnahme hier nicht gemeldet. unknown, unavailable und
+  # fehlender Zustand (None) zählen als Stufe 0. Bei Gleichstand gilt der Name
+  # der Warnung mit dem kleinsten n.
+  dwd: >-
+    {%- set tabelle = {
+      'gewitter': [31, 33, 34, 36, 38, 40, 41, 42, 44, 45, 46, 48, 49,
+                   90, 91, 92, 93, 95, 96],
+      'sturm': [51, 52, 53, 54, 55, 56],
+      'regen': [61, 62, 63, 64, 65, 66],
+      'schnee': [70, 71, 72, 73, 74, 75, 76],
+      'glaette': [84, 85, 86, 87],
+      'tauwetter': [88, 89],
+      'frost': [22, 82],
+      'nebel': [59],
+      'hitze': [247, 248],
+      'uv': [246]} %}
+    {%- set codes = namespace(liste=[]) %}
+    {%- for art in ([dwd_warnarten] if dwd_warnarten is string
+                    else dwd_warnarten or []) %}
+      {%- set codes.liste = codes.liste + tabelle.get(art, []) %}
+    {%- endfor %}
+    {%- set ergebnis = namespace(alt=0, neu=0, name='') %}
+    {%- if trigger.id == 'dwd' %}
+      {%- for rolle in ['alt', 'neu'] %}
+        {%- set s = trigger.from_state if rolle == 'alt' else trigger.to_state %}
+        {%- set h = namespace(stufe=0, name='') %}
+        {%- if s is not none and s.state not in ['unknown', 'unavailable'] %}
+          {%- for n in range(1, (s.attributes.get('warning_count') | int(0)) + 1) %}
+            {%- set art = s.attributes.get('warning_' ~ n ~ '_type') | int(-1) %}
+            {%- set wert = s.attributes.get('warning_' ~ n ~ '_level') | int(0) %}
+            {%- if art in codes.liste and wert > h.stufe %}
+              {%- set h.stufe = wert %}
+              {%- set h.name = s.attributes.get('warning_' ~ n ~ '_name') | string %}
+            {%- endif %}
+          {%- endfor %}
+        {%- endif %}
+        {%- if rolle == 'alt' %}
+          {%- set ergebnis.alt = h.stufe %}
+        {%- else %}
+          {%- set ergebnis.neu = h.stufe %}
+          {%- set ergebnis.name = h.name %}
+        {%- endif %}
+      {%- endfor %}
+    {%- endif %}
+    {{ {'alt': ergebnis.alt, 'neu': ergebnis.neu, 'name': ergebnis.name} }}
+  # Soll dieser Auslöser melden? (Ob das Fenster offen ist, prüft der Ablauf
+  # direkt vor dem Senden.) Weggehen: keine der gewählten Personen mehr home;
+  # ohne to_state (Person entfernt) keine Meldung. DWD: nur bei einem Anstieg.
+  melden: >-
+    {%- if trigger.id == 'weg' %}
+      {%- set liste = [personen] if personen is string else personen %}
+      {{ trigger.to_state is not none
+         and liste | select('is_state', 'home') | list | count == 0 }}
+    {%- elif trigger.id == 'dwd' %}
+      {{ dwd.neu > dwd.alt }}
+    {%- else %}
+      {{ trigger.id in ['abend', 'lange'] }}
+    {%- endif %}
+  # Regen nur, wenn der Helfer älter ist als die Öffnung (je Öffnung einmal).
+  # Vergleich über timestamp: states(helfer) ist ohne Zeitzone. Ohne
+  # Zahlwert (unknown, gelöscht) wird trotzdem gemeldet; dann kommt bei Regen
+  # in jedem Intervall eine Meldung, und der Fehler fällt auf. Ein Helfer nur
+  # mit Uhrzeit ebenso (timestamp = Sekunden seit Mitternacht).
+  regen_noch_nicht_gemeldet: >-
+    {%- set k = states[kontakt] %}
+    {%- set ts = state_attr(regen_helfer, 'timestamp') %}
+    {{ k is not none
+       and (ts is not number or ts < as_timestamp(k.last_changed)) }}
+  titel: >-
+    {{ '☔ Dachfenster ist offen' if trigger.id == 'regen'
+       else '🪟 Dachfenster ist offen' }}
+  text: >-
+    {%- set klammer = ' (kleine Öffnung)' if stufe == 'klein'
+          else (' (ganz offen)' if stufe == 'ganz' else '') %}
+    {%- if trigger.id == 'lange' -%}
+      Seit {{ minuten_seit }} Minuten offen{{ klammer }}.
+    {%- elif trigger.id == 'weg' and trigger.to_state is not none -%}
+      {{ trigger.to_state.name }} ist losgegangen, das Dachfenster ist noch offen{{ klammer }}.
+    {%- elif trigger.id == 'abend' -%}
+      Es ist spät, und das Dachfenster ist noch offen{{ klammer }}.
+    {%- elif trigger.id == 'dwd' -%}
+      DWD: {{ dwd.name }}, und das Dachfenster ist offen{{ klammer }}.
+    {%- elif trigger.id == 'regen' -%}
+      Regen in den nächsten {{ regen_stunden | int }} h angesagt, das Dachfenster ist offen{{ klammer }}.
+    {%- endif %}
+
+# Drei Zweige. Abgebrochen wird nur über die Bedingungen von choose und if,
+# nicht über condition-Schritte in verschachtelten Abläufen. Jeder Warnzweig
+# prüft den Kontakt direkt vor dem Senden noch einmal (mode: parallel; so
+# bleibt zwischen Löschen und einer verspäteten Warnung nur ein Wettlauf von
+# Millisekunden). Der Block zum Senden steht zweimal, gleich; ein Test prüft
+# das.
+actions:
+  - choose:
+      - alias: Fenster geschlossen – Meldung löschen
+        conditions:
+          - condition: trigger
+            id: zu
+        sequence:
+          - repeat:
+              for_each: "{{ dienste }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    message: clear_notification
+                    data:
+                      tag: "{{ tag }}"
+      - alias: Regenprüfung
+        conditions:
+          - condition: trigger
+            id: regen
+          - condition: state
+            entity_id: !input fensterkontakt
+            state: "on"
+          - condition: template
+            value_template: "{{ has_value(wetter) and regen_noch_nicht_gemeldet }}"
+        sequence:
+          - action: weather.get_forecasts
+            target:
+              entity_id: !input wetter
+            data:
+              type: hourly
+            response_variable: vorhersage
+          - if:
+              # Maximum (nicht Summe) der ersten regen_stunden Einträge.
+              # Fehlendes oder leeres precipitation (auch null) zählt als 0;
+              # fehlt der Eintrag der Entität oder ist forecast leer, kein Regen.
+              - alias: Regen angesagt
+                condition: template
+                value_template: >-
+                  {%- set e = vorhersage[wetter]
+                        if vorhersage is mapping and wetter in vorhersage
+                        else none %}
+                  {%- set liste = (e.get('forecast') if e is mapping else none)
+                        or [] %}
+                  {%- set mm = liste[:regen_stunden | int]
+                        | map(attribute='precipitation', default=0)
+                        | map('float', 0) | list %}
+                  {{ (mm | max if mm | count > 0 else 0)
+                     >= regen_schwelle | float }}
+              - alias: Fenster noch offen
+                condition: state
+                entity_id: !input fensterkontakt
+                state: "on"
+            then:
+              - repeat:
+                  for_each: "{{ dienste }}"
+                  sequence:
+                    - action: "{{ repeat.item }}"
+                      data:
+                        title: "{{ titel }}"
+                        message: "{{ text }}"
+                        data:
+                          tag: "{{ tag }}"
+                          priority: high
+                          ttl: 0
+                          push:
+                            interruption-level: time-sensitive
+              # Mit voller Genauigkeit (Nachkommastellen bleiben, live L6).
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: !input regen_helfer
+                data:
+                  timestamp: "{{ now().timestamp() }}"
+      - alias: Weggehen, Abend, DWD, lange Öffnung
+        conditions:
+          - condition: trigger
+            id:
+              - weg
+              - abend
+              - dwd
+              - lange
+          - condition: template
+            value_template: "{{ melden }}"
+          - alias: Fenster noch offen
+            condition: state
+            entity_id: !input fensterkontakt
+            state: "on"
+        sequence:
+          - repeat:
+              for_each: "{{ dienste }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    title: "{{ titel }}"
+                    message: "{{ text }}"
+                    data:
+                      tag: "{{ tag }}"
+                      priority: high
+                      ttl: 0
+                      push:
+                        interruption-level: time-sensitive

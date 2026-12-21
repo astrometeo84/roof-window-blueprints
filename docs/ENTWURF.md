@@ -1378,8 +1378,13 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
     anhängt, gibt es kein Ereignis und keine Meldung (Annahme, UNBELEGT). Live-Test: Neustart bei
     aktiver gewählter Warnung, im Trace nachsehen; nur „Trace ja/nein, Meldung ja/nein“
     zurückmelden.
-  - **Regen mit angesagtem Regen** (Regentag): Erwartet: eine Meldung je Öffnung, der Helfer
-    „Letzte Regenmeldung“ wird gesetzt, im nächsten Prüfintervall keine zweite Meldung.
+  - ~~**Regen mit angesagtem Regen**~~ erledigt am 21.12.2026 (Nutzer): Bei offenem Fenster kam
+    genau eine Meldung, mit Klammer; der Helfer „Letzte Regenmeldung“ wurde gesetzt; im nächsten
+    Prüfintervall kam keine zweite Meldung.
+  - **Vorhersage ab welcher Stunde?** Beobachtet beim Live-Test (21.12.2026), nicht entschieden:
+    Die stündliche Vorhersage (met.no, `weather.get_forecasts` mit `hourly`) begann einmal mit
+    der nächsten, einmal mit der laufenden Stunde. Zu klären: Kann die laufende Stunde fehlen,
+    und ist das eine Lücke (z. B. Regen jetzt, ab der nächsten Stunde nichts angesagt)?
   - ~~Live-Tests L1–L4~~ erledigt am 09.12.2026, Ergebnisse in Abschnitt 2 und 4.4: Kontakt
     schaltet bei 2,0° (L1, Startwert „ganz offen“ deshalb bis 90°); Kontakt nach Neustart von
     selbst zurück, kein Start-Auslöser nötig (L2); letzter Winkel bleibt bei ausgefallener

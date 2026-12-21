@@ -150,19 +150,35 @@ lx = G · lux_pro_w_m2
 ```
 
 - Annahme dahinter: Unter Standardbedingungen (1000 W/m²) liefert die Anlage kWp; die
-  Performance Ratio PR (Standard 0,8) fasst Verluste durch Wechselrichter, Wärme und Leitungen
-  zusammen. Die Leistung ist näherungsweise proportional zur Einstrahlung auf die Modulebene.
+  Performance Ratio PR (Standard 0,85) fasst die Verluste auf der **DC-Seite** zusammen: Wärme,
+  Verschmutzung, Fehlanpassung, Leitungen. Der Wechselrichter zählt nicht dazu, weil vor ihm
+  gemessen wird; anders als in der PV-Fachsprache (IEC 61724, AC-seitig). Am klaren Tag
+  abgleichen (ADR-0001, `GLOSSARY.md`). Die Leistung ist näherungsweise proportional zur
+  Einstrahlung auf die Modulebene.
 - `lux_pro_w_m2`, Standard 110: Lichtausbeute des Sonnenlichts, grob 100–120 lm/W je nach
   Himmel. Das Ergebnis ist eine **Schätzung (etwa ±15 %)**.
-- **Einheit W oder kW automatisch erkennen**, über `unit_of_measurement` des Sensors.
-  Offen: Verhalten bei fehlender oder unbekannter Einheit – in der Umsetzung festlegen,
-  dokumentieren und testen.
+- **Einheit automatisch erkennen**, über `unit_of_measurement` des Sensors, bei **jeder**
+  Berechnung (nicht in `variables`, die nur beim Laden ausgewertet werden). Erkannt werden `W`,
+  `kW`, `mW`, `MW`; fehlende oder andere Einheit (z. B. `BTU/h`, `GW`) → Sensor nicht verfügbar
+  (entschieden 21.12.2026, ADR-0002). Belegt (`ha-experte`, HA-Core `dev`, 21.12.2026):
+  HA kennt `mW`, `W`, `kW`, `MW`, `GW`, `TW`, `BTU/h` (`homeassistant/const.py`, `UnitOfPower`);
+  ändert der Nutzer die Anzeigeeinheit eines Sensors mit `device_class: power`, ändern sich
+  Zustand **und** `unit_of_measurement` (`components/sensor/entity.py`).
+- `kwp` Pflicht ohne Standardwert; `kwp` oder `performance_ratio` ≤ 0 → nicht verfügbar (HA
+  prüft Selektorgrenzen bei YAML-Instanzen nicht, Abschnitt 5).
+- Eingabe-Filter `domain: sensor`, `device_class: power`. Das Backend prüft den Filter nicht
+  (`helpers/selector.py`); in YAML geht also auch ein Sensor ohne `device_class`, wenn er eine
+  Einheit hat.
+- Aktualisierung: bei jeder Zustandsänderung des PV-Sensors, ohne Rate-Limit (nur eine Entität
+  abgefragt; https://www.home-assistant.io/integrations/template/, „Rate limiting updates“).
 - **Negative Werte** (Rauschen in der Nacht) auf 0 setzen.
 - PV-Sensor `unavailable` (und `unknown`) → Sensor nicht verfügbar.
 - Ausgabe: Zustand in lx; Attribute `einstrahlung_w_m2`, `pv_leistung_kw` (der verwendete Wert),
-  `kwp`, `performance_ratio`.
+  `kwp`, `performance_ratio`, `lux_pro_w_m2`.
 - `device_class`: `illuminance` mit lx, `irradiance` mit W/m² (belegt:
   https://developers.home-assistant.io/docs/core/entity/sensor/, Tabelle der Device Classes).
+  `illuminance` erlaubt nur `"lx"`, `irradiance` schreibt `"W/m²"` mit hochgestellter Zwei
+  (U+00B2); beide nur `state_class: measurement` (`components/sensor/const.py`).
 
 ### Testwerte 4.2 (äußere Vorgabe)
 
@@ -172,6 +188,12 @@ lx = G · lux_pro_w_m2
 | 0 W | 10 | 0,8 | 0 lx |
 | −15 W | 10 | 0,8 | 0 lx |
 | unavailable | 10 | 0,8 | unavailable |
+| 4 000 000 mW | 10 | 0,8 | 500 W/m², 55 000 lx |
+| 0,004 MW | 10 | 0,8 | 500 W/m², 55 000 lx |
+| 4000 ohne Einheit | 10 | 0,8 | unavailable |
+| 4000 BTU/h | 10 | 0,8 | unavailable |
+
+Dazu ein Test, der den Standard von `performance_ratio` (0,85) über `input_default()` liest.
 
 Größenordnung für Doku und Standardwerte: bedeckter Himmel grob unter 20 000 lx, direkte Sonne
 auf der Fläche ab etwa 40 000 lx (daher `helligkeit_schwelle` 40 000 lx in 4.3).

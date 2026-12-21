@@ -129,9 +129,12 @@ Der Baustein gilt für jede Fläche, auch ohne PV (weitere Fenster, Fassaden).
 
 **Eingaben**
 
-- `pv_leistung`: Leistungssensor der Module **dieser** Fläche, DC-Seite; W oder kW, Einheit automatisch erkennen
-- `kwp`: Spitzenleistung genau dieser Module
-- `performance_ratio`: Standard 0,8 (Verluste durch Wechselrichter, Wärme, Leitungen)
+- `pv_leistung`: Leistungssensor der Module **dieser** Fläche, DC-Seite; Einheit automatisch erkennen
+  (siehe Berechnung)
+- `kwp`: Spitzenleistung genau dieser Module; Pflichteingabe ohne Standardwert (wie 4.1)
+- `performance_ratio`: Standard 0,85 (Verluste auf der DC-Seite: Wärme, Verschmutzung,
+  Fehlanpassung, Leitungen; ohne Wechselrichter, weil vor ihm gemessen wird; am klaren Tag
+  abgleichen, ADR-0001)
 - `lux_pro_w_m2`: Standard 110
 
 **Berechnung**
@@ -143,11 +146,18 @@ lx = G · lux_pro_w_m2
 
 Negative Werte (Rauschen in der Nacht) auf 0 setzen.
 
+Einheit bei jeder Berechnung aus `unit_of_measurement` des PV-Sensors lesen; erkannt werden `W`,
+`kW`, `mW`, `MW`. Fehlende oder andere Einheit → Sensor nicht verfügbar (ADR-0002). `kwp` oder
+`performance_ratio` ≤ 0 → nicht verfügbar (HA prüft Selektorgrenzen bei YAML-Instanzen nicht).
+
 **Ausgabe**
 
 - Zustand: Helligkeit in lx (Vorgabe des Nutzers: Schwellen in Helligkeit, nicht in Watt)
 - Attribute: `einstrahlung_w_m2`, `pv_leistung_kw` (der verwendete Wert), `kwp`,
-  `performance_ratio` (für die Live-Prüfung in 7.5)
+  `performance_ratio`, `lux_pro_w_m2` (für die Live-Prüfung in 7.5)
+- `device_class: illuminance`, Einheit `lx`, `state_class: measurement`; Eingabe mit Filter
+  `domain: sensor`, `device_class: power` (in YAML geht auch ein Sensor ohne `device_class`, wenn
+  er eine Einheit hat)
 - `unavailable`, wenn der PV-Sensor nicht verfügbar ist
 
 **Testwerte**
@@ -158,6 +168,12 @@ Negative Werte (Rauschen in der Nacht) auf 0 setzen.
 | 0 W | 10 | 0,8 | 0 lx |
 | −15 W | 10 | 0,8 | 0 lx |
 | unavailable | 10 | 0,8 | unavailable |
+| 4 000 000 mW | 10 | 0,8 | 500 W/m², 55 000 lx |
+| 0,004 MW | 10 | 0,8 | 500 W/m², 55 000 lx |
+| 4000 ohne Einheit | 10 | 0,8 | unavailable |
+| 4000 BTU/h | 10 | 0,8 | unavailable |
+
+Dazu ein Test, der den Standard von `performance_ratio` (0,85) über `input_default()` liest.
 
 **Größenordnung** (für Doku und Standardwerte): bedeckter Himmel grob unter 20 000 lx, direkte Sonne
 auf der Fläche ab etwa 40 000 lx. Die Umrechnung ist eine Schätzung (etwa ±15 %).
@@ -1214,6 +1230,10 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
 - ~~Empfänger der Meldungen (4.4)~~ entschieden: Geräteauswahl, je Gerät ein Aufruf
   `notify.mobile_app_…` aus dem Gerätenamen (4.4)
 - `device_class` und Einheiten: `illuminance` (lx), `irradiance` (W/m²)
+- ~~Baustein 4.2: Einheit des PV-Sensors, Verlustfaktor, Attribute~~ geklärt am 21.12.2026 gegen
+  die Anlage des Nutzers (4.2, ADR-0001, ADR-0002; Belege `ha-experte`: `UnitOfPower`,
+  Anzeigeeinheit ändert Zustand und `unit_of_measurement`, kein Rate-Limit bei einzelnen
+  Entitäten)
 - ~~Prüft `frenck/action-home-assistant` auch Template-Blueprints mit?~~ geklärt: Sie lädt sie,
   macht aber nie rot – Schemafehler werden still verworfen, Ladefehler sind nur Warnungen (6.1,
   Skill `sonnengeometrie` Abschnitt 5).

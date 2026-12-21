@@ -9,3 +9,5 @@ ha/
 .DS_Store
 # Zugangsdaten für scripts/ha_deploy.py – enthält den HA-Token
 .ha.env
+# Lokale Issues und Spezifikationen der Engineering-Skills (Arbeitsnotizen, nicht fürs Repo)
+.scratch/

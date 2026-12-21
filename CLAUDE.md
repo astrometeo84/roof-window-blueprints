@@ -92,3 +92,17 @@ uv run yamllint --strict .    # YAML-Stil
 - `ha-testen`: Blueprints vor dem Merge im echten Home Assistant ausprobieren (Nutzer).
 - `security-secrets`: HA-Token, GitHub-App-Schlüssel, private Hausdaten.
 - Agenten `test-manager` und `ha-experte`: schreibgeschützte Gegenprüfung vor jedem Push.
+
+## Agent skills
+
+### Issue tracker
+
+Issues liegen lokal als Markdown unter `.scratch/<feature>/` (per `.gitignore` ausgeschlossen). Siehe `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Die fünf Standardrollen, als Zeile `Status:` in jeder Issue-Datei. Siehe `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Ein Kontext: `GLOSSARY.md` und `docs/adr/` im Wurzelverzeichnis; verbindlich bleibt `docs/ENTWURF.md`. Siehe `docs/agents/domain.md`.

@@ -1324,6 +1324,32 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
   harmlos; `dwd_warnarten: []` in der Anleitung; Lücken im Prüfplan und Testgerüst in Etappe 6
   umgesetzt (`docs/entwicklung.md`). Neu dazu: Ein Empfänger-Gerät, das es nicht mehr gibt, wird
   übersprungen; die Eingaben stehen in fünf Abschnitten.
+- ~~Live-Test der Warnung (PR #12)~~ erledigt vom 18. bis 21.12.2026 (Nutzer, HA 2026.11,
+  Android). Das Protokoll war vor und nach den Tests ohne Einträge. Bestanden:
+  - **Import und Eingaben:** Import vom Zweig, Automation aktiviert. Nicht gesetzte Eingaben
+    (`winkelsensor`, `dwd_warnstufe`) speichert HA nicht, es gelten die Startwerte.
+  - **Dienstname:** Die `slugify`-Vorlage stimmt mit der `notify`-Aktion überein.
+  - **Lange Öffnung:** Meldung nach der eingestellten Zeit. Neuladen nach 2 min ändert den
+    Zeitpunkt nicht, Neuladen nach 7 min löst keine zweite Meldung aus.
+  - **Winkel:** kleine Öffnung (10 min, Klammer „kleine Öffnung“), ganz offen (5 min, Klammer
+    „ganz offen“).
+  - **Überbrückung** (`winkel_ueberbrueckung` = 2): Bei einem kurzen Ausfall wartet die Meldung
+    und kommt nach der Rückkehr mit Klammer. Bei einem längeren Ausfall kommt sie nach Ablauf
+    „unbestimmt“, ohne Klammer. Ein Ausfall nach der Meldung löst keine zweite aus.
+  - **Löschen** beim Schließen unter Android, jedes Mal.
+  - **Abendkontrolle** pünktlich zur eingestellten Uhrzeit.
+  - **Weggehen:** Geht die erste von zwei Personen, kommt keine Meldung. Geht die letzte, kommt
+    eine Meldung mit Namen. Ein Wechsel `home` → `unknown` löst keinen Lauf aus.
+  - **Regen ohne angesagten Regen:** Vorhersage abgerufen, nichts gesendet, Helfer unverändert.
+  - **DWD** (Zustand von Hand gesetzt): Eine gewählte Art löst eine Meldung aus. Eine nicht
+    gewählte Art mit höherer Stufe löst keine aus, eine sinkende Stufe ebenfalls nicht.
+  - **Neustart:** Das Fenster wurde während des Neustarts geschlossen. Nach dem Start löst
+    `unknown` → `off` den Auslöser „zu“ aus, die Meldung wird gelöscht.
+  - Beobachtungen, in die Anleitung übernommen („Gut zu wissen“): Zeiten in Schritten von
+    5 min; Auswertung zu jeder vollen Minute und bei jeder Änderung von Kontakt oder Winkel;
+    Speichern oder Neuladen nach Ablauf der Zeit meldet diese Öffnung nicht mehr (Template-Trigger
+    feuert nur beim Wechsel von falsch auf wahr); Bluetooth-Winkelsensoren werden bei ruhendem
+    Fenster kurz „nicht verfügbar“; das Logbuch zeigt Sensoren mit Einheit nicht.
 - Warnung (4.4), offen:
   - **L8 DWD.** Bei der nächsten echten Warnung am Sensor `…_current_warning_level`
     `warning_count` und je Warnung `_type`, `_level` und `_name` ablesen. Erwartet: `_type` und
@@ -1332,33 +1358,19 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
     anhängt, gibt es kein Ereignis und keine Meldung (Annahme, UNBELEGT). Live-Test: Neustart bei
     aktiver gewählter Warnung, im Trace nachsehen; nur „Trace ja/nein, Meldung ja/nein“
     zurückmelden.
-  - Instanz mit `dwd_warnstufe: []` (State-Trigger ohne Entität) und leerem `winkelsensor`: lädt
-    laut Quelltext fehlerfrei (`config_validation.py` `_entity_ids`, `helpers/event.py`;
-    Startwerte prüft HA nicht gegen den Selektor; Befund `ha-experte` 17.12.2026). Im Log des
-    HA-Jobs von PR #12 (Lauf 50115959355) keine Meldung; den Exit-Code beeinflussen solche
-    Fehler aber nicht (6.1). Live bestätigen.
-  - Live-Test in Etappe 6: Automationen neu laden, während das Fenster offen ist und die lange
-    Öffnung noch nicht erreicht ist. Erwartet: Die Meldung kommt pünktlich und nur einmal.
+  - **Regen mit angesagtem Regen** (Regentag): Erwartet: eine Meldung je Öffnung, der Helfer
+    „Letzte Regenmeldung“ wird gesetzt, im nächsten Prüfintervall keine zweite Meldung.
   - ~~Live-Tests L1–L4~~ erledigt am 09.12.2026, Ergebnisse in Abschnitt 2 und 4.4: Kontakt
     schaltet bei 2,0° (L1, Startwert „ganz offen“ deshalb bis 90°); Kontakt nach Neustart von
     selbst zurück, kein Start-Auslöser nötig (L2); letzter Winkel bleibt bei ausgefallener
     Weitergabe stehen (L3, Anleitung); Ersetzen und Löschen per `tag` unter Android (L4).
-  - Noch offene Live-Tests (Nutzer, Skill `ha-testen`; nur Zustände und Zeiten zurückmelden,
+  - Noch offener Live-Test (Nutzer, Skill `ha-testen`; nur Zustände und Zeiten zurückmelden,
     keine Entitäts-IDs):
-    - **iOS: Ersetzen und Löschen per `tag`.** Unter Entwicklerwerkzeuge → Aktionen an ein
-      iOS-Gerät eine Meldung mit `data: {tag: test}` senden, dann eine zweite mit demselben `tag`
-      und anderem Text, dann `message: clear_notification` mit `tag: test`. Erwartet: Die zweite
-      Meldung ersetzt die erste, das Löschen entfernt sie; eventuell nur, wenn die App kürzlich
-      offen war.
-    - **Dienstname aus dem Gerätenamen.** Mit dem Live-Test des Blueprints: unter
-      Entwicklerwerkzeuge → Vorlage `{{ slugify('mobile_app_' ~ device_attr(ID, 'name')) }}` je
-      Gerät auswerten und mit den Diensten `notify.mobile_app_…` unter Aktionen vergleichen (der
-      Dienst hängt am Namen aus der Registrierung der App, nicht am Geräteregister). Erwartet:
-      gleich. Nur „stimmt“ oder „stimmt nicht“ zurückmelden.
-    - **Löschen bei `unknown` → `off`.** Meldung bei offenem Fenster stehen lassen, HA beenden,
-      Fenster schließen, HA starten. Erwartet: Nach dem Start (gut 1 min) wechselt der Kontakt von
-      `unknown` auf `off`, die Automation läuft (Trace) und die Meldung verschwindet. Bis dahin
-      Annahme.
+    - **iOS: Ersetzen und Löschen per `tag`** (bisher kein Gerät vorhanden). Unter
+      Einstellungen → Werkzeuge → Reiter Aktionen an ein iOS-Gerät eine Meldung mit
+      `data: {tag: test}` senden, dann eine zweite mit demselben `tag` und anderem Text, dann
+      `message: clear_notification` mit `tag: test`. Erwartet: Die zweite Meldung ersetzt die
+      erste, das Löschen entfernt sie; eventuell nur, wenn die App kürzlich offen war.
 - ~~Erforderliche Prüfungen auf dem Release-PR~~ entschieden: schließen und wieder öffnen (6.7)
 - ~~`bump-minor-pre-major`~~ entschieden: `true` (6.3)
 

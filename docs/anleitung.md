@@ -254,16 +254,24 @@ Eine neue ersetzt die alte auf dem Gerät.
   MQTT-Sensor definiert: `expire_after` (der Wert wird dann nach Ablauf `unavailable`); das taugt
   aber nur, wenn der Winkel auch im Stillstand regelmäßig neu gesendet wird. Sonst die
   Verfügbarkeit über den Online-Status der zweiten Instanz steuern (`availability`).
-- **Lange Öffnung:** Die Zeit läuft ab dem Öffnen, nicht ab einem Wechsel der Stufe. Nach einem
-  Neustart von Home Assistant beginnt sie neu, die Meldung kommt dann später. Beim Neuladen der
-  Automationen kommt sie pünktlich und nicht doppelt. Wer zwischen Minute 45 und 60 von „ganz
-  offen“ auf „kleine Öffnung“ stellt, bekommt bei Minute 60 eine zweite Meldung.
+- **Lange Öffnung:** Die Zeit läuft ab dem Öffnen, nicht ab einem Wechsel der Stufe. Sie lässt
+  sich in Schritten von 5 min einstellen. Geprüft wird zu jeder vollen Minute und bei jeder
+  Änderung von Kontakt oder Winkel; die Meldung kommt daher zur nächsten vollen Minute oder sofort
+  nach einer solchen Änderung. Nach einem Neustart von Home Assistant beginnt die Zeit neu, die
+  Meldung kommt dann später. Beim Neuladen der Automationen kommt sie pünktlich und nicht doppelt.
+  Wird die Automation aber erst gespeichert oder neu geladen, wenn das Fenster schon länger als
+  die eingestellte Zeit offen ist, kommt für diese Öffnung keine Meldung zur langen Öffnung mehr.
+  Wer zwischen Minute 45 und 60 von „ganz offen“ auf „kleine Öffnung“ stellt, bekommt bei
+  Minute 60 eine zweite Meldung.
 - **Kurzer Ausfall des Winkelsensors:** Ist der Winkel kurz keine Zahl (z. B. `unavailable`),
   wartet die Meldung zur langen Öffnung bis zu `winkel_ueberbrueckung` Minuten auf ihn und kommt
   dann mit der richtigen Zeit und Klammer. Fällt der Sensor nach Ablauf der einen, aber vor
   Ablauf der anderen Zeit aus (mit den Startwerten zwischen Minute 45 und 60) oder steht eine
   der Zeiten auf 0, kann nach der Rückkehr eine zweite Meldung kommen. Andere Meldungen kommen
-  während des Ausfalls ohne Klammer.
+  während des Ausfalls ohne Klammer. Bluetooth-Winkelsensoren werden auch bei ruhendem Fenster
+  mitunter kurz „nicht verfügbar“; dafür ist die Überbrückung da.
+- **Kontrolle:** Das Logbuch zeigt Sensoren mit Einheit nicht, also auch den Winkel nicht. Zur
+  Kontrolle den Verlauf nutzen.
 - **Weggehen:** gemeldet, wenn die letzte der gewählten Personen geht. Fällt nur die Ortung aus
   (`unknown`, `unavailable`), kommt keine Meldung. Gehen zwei Personen fast gleichzeitig, können
   zwei Meldungen kommen; die zweite ersetzt die erste.

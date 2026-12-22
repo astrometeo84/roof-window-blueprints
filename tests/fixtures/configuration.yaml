@@ -40,3 +40,21 @@ template:
         neigung: 22.5
     name: Sonneneinfall Beispielfläche
     unique_id: sonneneinfall_beispielflaeche
+  # Fläche – Helligkeit aus PV, minimal. Den PV-Sensor gibt es in der
+  # Test-Konfiguration nicht; die Entitäts-ID ist erfunden (check_config prüft
+  # nicht, ob sie existiert).
+  - use_blueprint:
+      path: dachfenster/flaeche_helligkeit_pv.yaml
+      input:
+        pv_leistung: sensor.beispiel_pv_dc
+        kwp: 10
+  # Fläche – Helligkeit aus PV, vollständig
+  - use_blueprint:
+      path: dachfenster/flaeche_helligkeit_pv.yaml
+      input:
+        pv_leistung: sensor.beispiel_pv_dc
+        kwp: 7.25
+        performance_ratio: 0.82
+        lux_pro_w_m2: 105
+    name: Helligkeit Beispielfläche
+    unique_id: helligkeit_beispielflaeche

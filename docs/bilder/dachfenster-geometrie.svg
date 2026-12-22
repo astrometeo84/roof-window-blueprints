@@ -123,7 +123,7 @@
 <text x="1184" y="146" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="12" fill="#ffffff" text-anchor="start" dominant-baseline="central">Die PV liegt in derselben Ebene und misst, was auf die Scheibe fällt</text>
 <rect x="1200" y="185" width="420" height="60" rx="6" fill="#FFFFFF" stroke="#E65100" stroke-width="1.4"/>
 <text x="1214" y="204" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="13" font-weight="bold" fill="#263238" text-anchor="start" dominant-baseline="central">PV-Leistung (DC) der Fensterseite</text>
-<text x="1214" y="226" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="13.5" fill="#37474F" text-anchor="start" dominant-baseline="central">P = 4 kW (Beispiel bei 10 kWp)</text>
+<text x="1214" y="226" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="13.5" fill="#37474F" text-anchor="start" dominant-baseline="central">P = 4,25 kW (Beispiel bei 10 kWp)</text>
 <rect x="1200" y="300" width="420" height="60" rx="6" fill="#FFFFFF" stroke="#E65100" stroke-width="1.4"/>
 <text x="1214" y="319" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="13" font-weight="bold" fill="#263238" text-anchor="start" dominant-baseline="central">Einstrahlung auf die Fläche</text>
 <text x="1214" y="341" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="13.5" fill="#37474F" text-anchor="start" dominant-baseline="central">G = P / (kWp · PR) · 1000 = 500 W/m²</text>
@@ -131,8 +131,8 @@
 <text x="1214" y="434" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="13" font-weight="bold" fill="#263238" text-anchor="start" dominant-baseline="central">Helligkeit auf der Fläche</text>
 <text x="1214" y="456" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="13.5" font-weight="bold" fill="#BF360C" text-anchor="start" dominant-baseline="central">E ≈ G · 110 = 55 000 lx</text>
 <path d="M1240,249 L1240,297" fill="none" stroke="#E65100" stroke-width="1.8" stroke-linecap="butt" stroke-linejoin="round" marker-end="url(#pfeil-orange)"/>
-<text x="1256" y="264" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="bold" fill="#BF360C" text-anchor="start" dominant-baseline="central">PR = 0,8 (Performance Ratio)</text>
-<text x="1256" y="282" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="11.5" fill="#546E7A" text-anchor="start" dominant-baseline="central">Verluste durch Wechselrichter, Wärme, Leitungen</text>
+<text x="1256" y="264" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="bold" fill="#BF360C" text-anchor="start" dominant-baseline="central">PR = 0,85 (Performance Ratio, DC-Seite)</text>
+<text x="1256" y="282" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="11.5" fill="#546E7A" text-anchor="start" dominant-baseline="central">Verluste durch Wärme, Schmutz, Leitungen</text>
 <path d="M1240,364 L1240,412" fill="none" stroke="#E65100" stroke-width="1.8" stroke-linecap="butt" stroke-linejoin="round" marker-end="url(#pfeil-orange)"/>
 <text x="1256" y="379" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="12.5" font-weight="bold" fill="#BF360C" text-anchor="start" dominant-baseline="central">110 lx pro W/m²</text>
 <text x="1256" y="397" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="11.5" fill="#546E7A" text-anchor="start" dominant-baseline="central">Lichtausbeute des Sonnenlichts (grob 100–120)</text>

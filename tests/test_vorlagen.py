@@ -399,6 +399,241 @@ class TestFlaecheSonneneinfall:
 
 
 # ==========================================================================
+# 4.2 Fläche – Helligkeit aus PV
+# ==========================================================================
+HELLIGKEIT = BLUEPRINT_ORDNER / "template" / "dachfenster" / "flaeche_helligkeit_pv.yaml"
+PV = "sensor.test_pv_dc"
+ATTRIBUTE_42 = {"einstrahlung_w_m2", "pv_leistung_kw", "kwp", "performance_ratio", "lux_pro_w_m2"}
+# Attribute, die aus P rechnen; die übrigen zeigen nur die Eingaben.
+GERECHNET_42 = ("einstrahlung_w_m2", "pv_leistung_kw")
+
+
+@pytest.fixture(scope="module")
+def hell():
+    return load_blueprint(HELLIGKEIT)
+
+
+def _pv(state, einheit=..., **attrs) -> FakeHass:
+    """PV-Sensor wie in HA: Zustand immer als Text, Einheit als Attribut.
+
+    ``einheit=...`` heißt: Attribut ganz weglassen (nicht dasselbe wie leer).
+    """
+    if einheit is not ...:
+        attrs["unit_of_measurement"] = einheit
+    return FakeHass().set(PV, str(state), **attrs)
+
+
+class TestFlaecheHelligkeitPv:
+    """Baustein 4.2. Die Vorlagen kommen direkt aus der Blueprint-Datei."""
+
+    def _rechne(self, bp, hass, laden=None, **eingaben):
+        """Zustand, Attribute und Verfügbarkeit, wie HA sie aus dem Blueprint rendert.
+
+        ``laden``: Zustandstabelle beim Laden. Blueprint-``variables`` wertet HA
+        nur beim Laden aus (Skill sonnengeometrie, 2); wer die Einheit dort
+        liest, rechnet nach einem Wechsel der Einheit mit der alten weiter.
+        """
+        kontext = blueprint_variablen(bp, {"pv_leistung": PV, "kwp": 10, **eingaben},
+                                      laden if laden is not None else hass)
+        sensor = bp["sensor"]
+        return {
+            "state": render(sensor["state"], hass, **kontext),
+            "availability": render(sensor["availability"], hass, **kontext),
+            **{name: render(vorlage, hass, **kontext)
+               for name, vorlage in sensor["attributes"].items()},
+        }
+
+    # --- Testwerte aus docs/ENTWURF.md 4.2 (äußere Vorgabe) --------------
+    @pytest.mark.parametrize(
+        ("p", "einheit", "w_m2", "lx"),
+        [
+            ("4", "kW", 500.0, 55000),
+            ("4000", "W", 500.0, 55000),
+            ("0", "W", 0.0, 0),
+            ("-15", "W", 0.0, 0),
+            ("4000000", "mW", 500.0, 55000),
+            ("0.004", "MW", 500.0, 55000),
+        ],
+    )
+    def test_testwerte_aus_dem_entwurf(self, hell, p, einheit, w_m2, lx):
+        werte = self._rechne(hell, _pv(p, einheit), kwp=10, performance_ratio=0.8)
+        assert werte["availability"] is True
+        assert werte["state"] == lx
+        assert werte["einstrahlung_w_m2"] == w_m2
+
+    @pytest.mark.parametrize(
+        "hass",
+        [
+            _pv("unavailable", "W"),
+            _pv("4000"),            # ohne Einheit
+            _pv("4000", "BTU/h"),
+        ],
+        ids=["unavailable", "ohne_einheit", "btu_h"],
+    )
+    def test_testwerte_aus_dem_entwurf_nicht_verfuegbar(self, hell, hass):
+        werte = self._rechne(hell, hass, kwp=10, performance_ratio=0.8)
+        assert werte["availability"] is False
+
+    # --- Standardwerte (nie abschreiben) -----------------------------------
+    def test_standardwerte(self, hell):
+        assert input_default(hell, "performance_ratio") == 0.85
+        assert input_default(hell, "lux_pro_w_m2") == 110
+
+    def test_rechnet_mit_den_standardwerten(self, hell):
+        werte = self._rechne(hell, _pv("4000", "W"))
+        g = 4 / (10 * input_default(hell, "performance_ratio")) * 1000
+        assert werte["einstrahlung_w_m2"] == round(g, 1)
+        assert werte["state"] == round(g * input_default(hell, "lux_pro_w_m2"))
+
+    def test_kwp_ist_pflicht(self, hell):
+        assert "default" not in all_inputs(hell)["kwp"]
+        with pytest.raises(KeyError):
+            blueprint_variablen(hell, {"pv_leistung": PV}, _pv("0", "W"))
+
+    # --- Einheit (ADR-0002) --------------------------------------------------
+    @pytest.mark.parametrize(
+        "hass",
+        [
+            _pv("4000", ""),
+            _pv("4000", None),
+            _pv("4000", "GW"),
+            _pv("4000", "TW"),
+            _pv("4000", "w"),       # Groß-/Kleinschreibung zählt
+            _pv("4000", "KW"),
+            _pv("4000", "kWh"),     # Energie, keine Leistung
+        ],
+        ids=["leer", "none", "gw", "tw", "w_klein", "kw_gross", "kwh"],
+    )
+    def test_andere_einheit_nicht_verfuegbar(self, hell, hass):
+        werte = self._rechne(hell, hass)
+        assert werte["availability"] is False
+        assert werte["state"] in (None, "None", "")
+        for name in GERECHNET_42:
+            assert werte[name] in (None, "None", ""), name
+
+    def test_mw_und_mw_nicht_verwechselt(self, hell):
+        """mW und MW unterscheiden sich nur in der Schreibweise: Faktor 10⁹."""
+        klein = self._rechne(hell, _pv("4000000", "mW"), performance_ratio=0.8)
+        gross = self._rechne(hell, _pv("0.004", "MW"), performance_ratio=0.8)
+        assert klein["pv_leistung_kw"] == gross["pv_leistung_kw"] == 4.0
+        assert klein["state"] == gross["state"] == 55000
+
+    def test_einheit_bei_jeder_berechnung_gelesen(self, hell):
+        """Anzeigeeinheit in HA von W auf kW umgestellt: Zustand und Einheit ändern
+        sich zusammen (ha-experte, 21.12.2026). Das Ergebnis muss gleich bleiben."""
+        vorher = _pv("4000", "W")
+        nachher = _pv("4", "kW")
+        werte = self._rechne(hell, nachher, laden=vorher, performance_ratio=0.8)
+        assert werte["state"] == 55000
+        assert werte["pv_leistung_kw"] == 4.0
+        assert werte["einstrahlung_w_m2"] == 500.0
+        assert werte["availability"] is True
+
+    # --- PV-Sensor fehlt oder liefert keine Zahl -----------------------------
+    @pytest.mark.parametrize(
+        "hass",
+        [
+            FakeHass(),                       # Entität fehlt
+            _pv("unknown", "W"),
+            _pv("unavailable", "W"),
+            _pv("nan", "W"),
+            _pv("inf", "W"),
+            _pv("abc", "W"),
+            _pv("", "W"),
+        ],
+        ids=["fehlt", "unknown", "unavailable", "nan", "inf", "text", "leer"],
+    )
+    def test_ohne_zahl_nicht_verfuegbar_und_kein_fehler(self, hell, hass):
+        werte = self._rechne(hell, hass)
+        assert werte["availability"] is False
+        assert werte["state"] in (None, "None", "")
+        for name in GERECHNET_42:
+            assert werte[name] in (None, "None", ""), name
+
+    def test_zustand_als_text(self, hell):
+        """states() liefert immer Text; ``is number`` wäre dafür immer falsch."""
+        assert self._rechne(hell, _pv("4000", "W"), performance_ratio=0.8)["state"] == 55000
+
+    # --- Eingaben ≤ 0 oder keine Zahl (YAML prüft den Selektor nicht) --------
+    @pytest.mark.parametrize("name", ["kwp", "performance_ratio", "lux_pro_w_m2"])
+    # "inf" braucht is_number: inf > 0 wäre sonst „gültig“ (Befund test-manager).
+    @pytest.mark.parametrize("wert", [0, -1, "abc", "10,5", None, "inf", "nan"])
+    def test_zahleneingabe_ungueltig_nicht_verfuegbar(self, hell, name, wert):
+        werte = self._rechne(hell, _pv("4000", "W"), **{name: wert})
+        assert werte["availability"] is False
+        assert werte["state"] in (None, "None", "")
+        for attr in GERECHNET_42:
+            assert werte[attr] in (None, "None", ""), attr
+
+    def test_zahleneingabe_als_text_geht(self, hell):
+        """In YAML kann eine Zahl als Text ankommen ("10")."""
+        werte = self._rechne(hell, _pv("4000", "W"), kwp="10", performance_ratio="0.8",
+                             lux_pro_w_m2="110")
+        assert werte["state"] == 55000
+
+    # --- Runden (ENTWURF 4.2) -------------------------------------------------
+    def test_runden(self, hell):
+        # 1234,5678 W, 7,3 kWp, PR 0,83 → G = 203,77… W/m², E = 22 415,… lx
+        werte = self._rechne(hell, _pv("1234.5678", "W"), kwp=7.3, performance_ratio=0.83,
+                             lux_pro_w_m2=110)
+        g = 1.2345678 / (7.3 * 0.83) * 1000
+        assert werte["state"] == round(g * 110)
+        assert isinstance(werte["state"], int)
+        assert werte["einstrahlung_w_m2"] == round(g, 1)
+        assert werte["pv_leistung_kw"] == 1.235
+        assert werte["einstrahlung_w_m2"] != pytest.approx(g, abs=1e-6), "nicht gerundet"
+
+    def test_lx_aus_ungerundeter_einstrahlung(self, hell):
+        """E aus G vor dem Runden: sonst bis zu 5,5 lx Fehler je 0,05 W/m²."""
+        werte = self._rechne(hell, _pv("1234.5678", "W"), kwp=7.3, performance_ratio=0.83)
+        g = 1.2345678 / (7.3 * 0.83) * 1000
+        assert werte["state"] == round(g * 110)
+        assert werte["state"] != round(round(g, 1) * 110)
+
+    # --- Zustand, Attribute und Verfügbarkeit passen zusammen ---------------
+    @pytest.mark.parametrize("einheit", ["mW", "W", "kW", "MW", "GW", "", None, ...])
+    @pytest.mark.parametrize("p", ["-3", "0", "250", "4321.5", "nan", "unavailable"])
+    def test_zustand_und_attribute_stimmen_ueberein(self, hell, einheit, p):
+        """Einheitenprüfung und Formel stehen in availability, state und den
+        Attributen; alle müssen dieselben Fälle erkennen und gleich rechnen."""
+        werte = self._rechne(hell, _pv(p, einheit), kwp=6.5, performance_ratio=0.85,
+                             lux_pro_w_m2=105)
+        leer = (None, "None", "")
+        if werte["availability"]:
+            assert werte["state"] not in leer
+            # pv_leistung_kw ist auf 1 W gerundet: ±0,5 W / (6,5 · 0,85) ≈ ±0,09 W/m².
+            g = werte["pv_leistung_kw"] / (6.5 * 0.85) * 1000
+            assert werte["einstrahlung_w_m2"] == pytest.approx(g, abs=0.15)
+            assert werte["state"] == pytest.approx(werte["einstrahlung_w_m2"] * 105, abs=6)
+        else:
+            assert werte["state"] in leer
+            for name in GERECHNET_42:
+                assert werte[name] in leer, name
+
+    def test_attribute_zeigen_die_eingaben(self, hell):
+        werte = self._rechne(hell, _pv("4000", "W"), kwp=7.25, performance_ratio=0.82,
+                             lux_pro_w_m2=105)
+        assert set(werte) - {"state", "availability"} == ATTRIBUTE_42
+        assert (werte["kwp"], werte["performance_ratio"], werte["lux_pro_w_m2"]) == (7.25, 0.82, 105)
+        assert werte["pv_leistung_kw"] == 4.0
+
+    @pytest.mark.parametrize("p", ["-0", "-0.0"])
+    def test_minus_null_wird_null(self, hell, p):
+        """Kein „-0.0“ in den Attributen (bei max gewinnt bei Gleichstand das erste)."""
+        werte = self._rechne(hell, _pv(p, "W"))
+        for name in GERECHNET_42:
+            assert werte[name] == 0, name
+            assert math.copysign(1, werte[name]) == 1, f"{name}: -0.0"
+
+    def test_negativ_wird_null_auch_im_attribut(self, hell):
+        """``pv_leistung_kw`` ist der verwendete Wert, also nach dem Begrenzen auf 0."""
+        werte = self._rechne(hell, _pv("-15", "W"))
+        assert werte["pv_leistung_kw"] == 0.0
+        assert werte["einstrahlung_w_m2"] == 0.0
+        assert werte["state"] == 0
+
+
+# ==========================================================================
 # 4.4 Dachfenster offen – Warnung
 # ==========================================================================
 WARNUNG = BLUEPRINT_ORDNER / "automation" / "dachfenster" / "dachfenster_offen_warnung.yaml"

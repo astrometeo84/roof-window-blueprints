@@ -164,8 +164,9 @@ lx = G · lux_pro_w_m2
   HA kennt `mW`, `W`, `kW`, `MW`, `GW`, `TW`, `BTU/h` (`homeassistant/const.py`, `UnitOfPower`);
   ändert der Nutzer die Anzeigeeinheit eines Sensors mit `device_class: power`, ändern sich
   Zustand **und** `unit_of_measurement` (`components/sensor/entity.py`).
-- `kwp` Pflicht ohne Standardwert; `kwp` oder `performance_ratio` ≤ 0 → nicht verfügbar (HA
-  prüft Selektorgrenzen bei YAML-Instanzen nicht, Abschnitt 5).
+- `kwp` Pflicht ohne Standardwert; `kwp`, `performance_ratio` oder `lux_pro_w_m2` ≤ 0 oder keine
+  Zahl → nicht verfügbar (HA prüft Selektorgrenzen bei YAML-Instanzen nicht, Abschnitt 5).
+- Runden: Zustand ganze lx, `einstrahlung_w_m2` eine, `pv_leistung_kw` drei Nachkommastellen.
 - Eingabe-Filter `domain: sensor`, `device_class: power`. Das Backend prüft den Filter nicht
   (`helpers/selector.py`); in YAML geht also auch ein Sensor ohne `device_class`, wenn er eine
   Einheit hat.

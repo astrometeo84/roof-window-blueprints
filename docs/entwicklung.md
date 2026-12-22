@@ -18,7 +18,20 @@ alles in Grad, in der Vorlage mit `pi / 180` ins Bogenmaß. cos θ wird vor `aco
 auf [−1, 1] begrenzt. Eigenheiten (Rundungsrauschen bei 90°, h > 0, Formel dreimal im
 Blueprint, Verhalten ohne Sonnenstand) und Belege: Skill `sonnengeometrie`, Abschnitte 2 und 3.
 
-_Helligkeit aus PV (4.2) folgt in Etappe 4._
+### Fläche – Helligkeit aus PV (4.2)
+
+```
+G = P[kW] / (kWp · PR) · 1000      # Einstrahlung auf die Fläche in W/m²
+E = G · lux_pro_w_m2               # Helligkeit in lx
+```
+
+P ist die DC-Leistung der Module dieser Fläche, PR gilt DC-seitig (Standard 0,85, ADR-0001).
+Die Einheit von P liest jede Vorlage selbst aus `unit_of_measurement` und vergleicht sie exakt
+(`W`, `kW`, `mW`, `MW`; sonst nicht verfügbar, ADR-0002); nicht in `variables`, die HA nur
+beim Laden auswertet. Prüfung und Formel stehen viermal im Blueprint (`availability`, Zustand,
+`einstrahlung_w_m2`, `pv_leistung_kw`); `test_zustand_und_attribute_stimmen_ueberein` hält sie
+gleich. `states()` liefert Text, deshalb `is_number(p)` statt `is number`. E wird aus dem
+ungerundeten G gerechnet. Grenzen und Belege: Skill `sonnengeometrie`, Abschnitt 4.
 
 ## Logik: Dachfenster offen – Warnung (4.4)
 
@@ -248,6 +261,24 @@ geprüft, ob die Tests anschlagen.
 | 6 | Nachbau `is_number` ohne Prüfung auf endlich | `TestNachbau::test_is_number` |
 | 6 | Nachbau `int` liefert still 0 (wie Jinja) | `TestNachbau::test_int_wie_in_ha` |
 | 6 | Nachbau `states[...]` wirft für eine fehlende Entität | `TestNachbau::test_states_als_objekt_und_als_text` |
+| 4 | Helligkeit: Einheit mit `\| lower` verglichen (mW und MW verwechselt) | `test_mw_und_mw_nicht_verwechselt`, `test_testwerte_aus_dem_entwurf`, `test_andere_einheit_nicht_verfuegbar`, `test_helligkeit_einheit_ohne_lower_oder_upper` |
+| 4 | Helligkeit: Einheit in `variables` gelesen (nur beim Laden) | `test_einheit_bei_jeder_berechnung_gelesen` |
+| 4 | Helligkeit: negative Leistung nicht auf 0 begrenzt | `test_testwerte_aus_dem_entwurf`, `test_negativ_wird_null_auch_im_attribut` |
+| 4 | Helligkeit: nur im Attribut `pv_leistung_kw` nicht begrenzt | `test_negativ_wird_null_auch_im_attribut`, `test_zustand_und_attribute_stimmen_ueberein` |
+| 4 | Helligkeit: Grenze `kwp`/PR > 0 entfernt | `test_zahleneingabe_ungueltig_nicht_verfuegbar` |
+| 4 | Helligkeit: Grenze `lux_pro_w_m2` > 0 entfernt | `test_zahleneingabe_ungueltig_nicht_verfuegbar` |
+| 4 | Helligkeit: `p is number` statt `is_number(p)` (Zustand ist Text) | `test_zustand_als_text`, `test_testwerte_aus_dem_entwurf` und 8 weitere |
+| 4 | Helligkeit: `availability` ohne Einheitenprüfung | `test_andere_einheit_nicht_verfuegbar`, `test_testwerte_aus_dem_entwurf_nicht_verfuegbar`, `test_zustand_und_attribute_stimmen_ueberein` |
+| 4 | Helligkeit: lx aus gerundeter Einstrahlung | `test_lx_aus_ungerundeter_einstrahlung`, `test_runden`, `test_rechnet_mit_den_standardwerten` |
+| 4 | Helligkeit: lx nicht gerundet | `test_runden`, `test_lx_aus_ungerundeter_einstrahlung`, `test_rechnet_mit_den_standardwerten` |
+| 4 | Helligkeit: MW-Faktor nur im Zustand falsch | `test_zustand_und_attribute_stimmen_ueberein`, `test_mw_und_mw_nicht_verwechselt`, `test_testwerte_aus_dem_entwurf` |
+| 4 | Helligkeit: Standard PR 0,8 | `test_standardwerte` |
+| 4 | Helligkeit: Attribut `lux_pro_w_m2` zeigt `kwp` | `test_attribute_zeigen_die_eingaben` |
+| 4 | Helligkeit: `kwp` mit Standardwert | `test_kwp_ist_pflicht`, `test_helligkeit_eingaben`, `test_fixture_je_template_blueprint_minimal_und_vollstaendig` |
+| 4 | Helligkeit: Selektor ohne `device_class: power` | `test_helligkeit_eingaben` |
+| 4 | Helligkeit: `is_number` für `kwp`, PR und `lux_pro_w_m2` entfernt – **erst nicht erkannt** (Text und `None` fängt schon `float(0) > 0`, nur `"inf"` nicht; Befund `test-manager`), `"inf"`/`"nan"` ergänzt | `test_zahleneingabe_ungueltig_nicht_verfuegbar` |
+| 4 | Helligkeit: Einheit nur in `einstrahlung_w_m2` beim Laden gelesen – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_einheit_bei_jeder_berechnung_gelesen` |
+| 4 | Helligkeit: `[x, 0] \| max` statt `[0, x] \| max` (Attribute zeigen `-0.0`; Befund `ha-experte`) | `test_minus_null_wird_null` |
 
 ## Workflows
 

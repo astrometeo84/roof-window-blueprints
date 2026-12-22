@@ -97,6 +97,7 @@ TEMPLATE_PLATTFORMEN = {"sensor", "binary_sensor", "number", "select", "button",
                         "weather", "switch", "light", "cover", "fan", "lock", "vacuum",
                         "alarm_control_panel", "event", "update"}
 SONNENEINFALL = BLUEPRINT_ORDNER / "template" / "dachfenster" / "flaeche_sonneneinfall.yaml"
+HELLIGKEIT = BLUEPRINT_ORDNER / "template" / "dachfenster" / "flaeche_helligkeit_pv.yaml"
 
 
 def _version(text: str) -> tuple[int, ...]:
@@ -169,6 +170,41 @@ def test_sonneneinfall_sensor():
     # wie "unit_of_measurment" verwürfe HA still.
     assert set(sensor) <= {"state", "availability", "attributes", "unit_of_measurement",
                            "state_class", "device_class", "icon", "picture", "name"}
+
+
+def test_helligkeit_eingaben():
+    """docs/ENTWURF.md 4.2: ein DC-Leistungssensor, kwp Pflicht, PR und lx-Faktor mit Standard."""
+    bp = load_blueprint(HELLIGKEIT)
+    eingaben = all_inputs(bp)
+    assert set(eingaben) == {"pv_leistung", "kwp", "performance_ratio", "lux_pro_w_m2"}
+    # Filter laut Selektoren-Doku; das Backend prüft ihn nicht (ha-experte, 21.12.2026).
+    assert eingaben["pv_leistung"]["selector"]["entity"]["filter"] == {
+        "domain": "sensor", "device_class": "power"}
+    assert "default" not in eingaben["pv_leistung"]
+    assert "default" not in eingaben["kwp"], "kwp: Pflicht, ohne Standardwert"
+    for name in ("kwp", "performance_ratio", "lux_pro_w_m2"):
+        zahl = eingaben[name]["selector"]["number"]
+        assert zahl["min"] > 0, f"{name}: 0 wäre eine Division durch null bzw. 0 lx"
+
+
+def test_helligkeit_sensor():
+    sensor = load_blueprint(HELLIGKEIT)["sensor"]
+    # illuminance erlaubt nur "lx", nur measurement (sensor/const.py; Skill sonnengeometrie, 4).
+    assert sensor["device_class"] == "illuminance"
+    assert sensor["unit_of_measurement"] == "lx"
+    assert sensor["state_class"] == "measurement"
+    assert set(sensor["attributes"]) == {"einstrahlung_w_m2", "pv_leistung_kw", "kwp",
+                                         "performance_ratio", "lux_pro_w_m2"}
+    assert "availability" in sensor
+    assert set(sensor) <= {"state", "availability", "attributes", "unit_of_measurement",
+                           "state_class", "device_class", "icon", "picture", "name"}
+
+
+def test_helligkeit_einheit_ohne_lower_oder_upper():
+    """mW und MW unterscheiden sich nur in der Schreibweise (ADR-0002)."""
+    text = HELLIGKEIT.read_text(encoding="utf-8")
+    vorlagen = text.split("\nsensor:", 1)[1]
+    assert "lower" not in vorlagen and "upper" not in vorlagen
 
 
 def test_unter_blueprints_nur_yaml_dateien():

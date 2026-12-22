@@ -12,7 +12,8 @@ Home-Assistant-Blueprints rund um ein Dachfenster (roof window, skylight) mit So
 - **Dachfenster offen – Warnung** (Automations-Blueprint): Meldung bei Regen, beim Weggehen, am Abend
   und bei Wetterwarnungen, solange das Fenster offen ist.
 
-> **Stand:** im Aufbau. Fertig sind „Fläche – Sonneneinfall“ und „Dachfenster offen – Warnung“;
+> **Stand:** im Aufbau. Fertig sind „Fläche – Sonneneinfall“, „Fläche – Helligkeit aus PV“ und
+> „Dachfenster offen – Warnung“;
 > die übrigen Punkte der Liste beschreiben das Ziel (`docs/ENTWURF.md`). Noch ist kein Release
 > veröffentlicht.
 
@@ -20,7 +21,7 @@ Home-Assistant-Blueprints rund um ein Dachfenster (roof window, skylight) mit So
 
 ## Installation
 
-Template-Blueprints (Fläche – Sonneneinfall) kommen über „Blueprint importieren“ mit der
+Template-Blueprints (Fläche – Sonneneinfall, Fläche – Helligkeit aus PV) kommen über „Blueprint importieren“ mit der
 GitHub-URL der Datei auf `main` nach Home Assistant; den vorgeschlagenen Pfad
 `astrometeo84/<datei>` übernehmen. Eingebunden werden sie in `configuration.yaml` unter
 `template:` mit `use_blueprint:`. Ablauf, Aktualisieren (erneut importieren) und Beispiele in

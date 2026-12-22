@@ -183,7 +183,7 @@ Passend zur Änderung eine kurze Liste geben, zum Beispiel:
   Sensor im Feld „Entitäten filtern“ suchen. Fehlt er ganz, hat HA
   die Instanz verworfen → Protokolle. Zustand und Attribute
   (`cos_einfall`, `sonne_trifft_flaeche`, `azimut`, `neigung` bzw. `einstrahlung_w_m2`,
-  `pv_leistung_kw`, `kwp`, `performance_ratio`) plausibel? Einheit und Gerätetyp richtig?
+  `pv_leistung_kw`, `kwp`, `performance_ratio`, `lux_pro_w_m2`) plausibel? Einheit und Gerätetyp richtig?
 - **Sonneneinfall:** mit dem aktuellen Sonnenstand (`sun.sun`) vergleichen; Plausibilität:
   nachts `sonne_trifft_flaeche` falsch, mittags bei Südfläche kleines θ. Gegenprobe im Reiter
   Template (Einstellungen → Werkzeuge → Template): Vorlage einfügen, `beta` (Neigung) und `af`

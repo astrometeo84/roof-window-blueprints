@@ -57,6 +57,27 @@ Verbindlich ist `docs/ENTWURF.md` 4.4; hier nur, wie der Blueprint es umsetzt.
 - **Dienstname:** `notify.` + `slugify('mobile_app_' ~ device_attr(id, 'name'))`; Geräte ohne
   Eintrag im Register werden übersprungen.
 
+## Logik: Beschattung (4.3)
+
+Verbindlich ist `docs/ENTWURF.md` 4.3; hier nur, wie der Blueprint es umsetzt (Stand PR 7a: Rechnung
+und Ziel, keine Fahrt).
+
+- **Ein Schritt „Rechnen“** mit allen Variablen der Reihe nach, danach je Helfer ein `if`, das nur bei
+  einer Änderung schreibt. Oben unter `variables:` stehen nur Eingaben; Zustände liest erst `actions:`,
+  weil HA oberste `variables:` vor dem Warten in der Schlange rendert.
+- **Fleck-Regel geschlossen gerechnet**, nicht Streifen für Streifen: Jede Bedingung hat die Form
+  a · s + c > 0 und schneidet das Glas unten oder oben ab. Das untere Ende des Rests ist s_Treffer.
+  `test_gegen_unabhaengige_rechnung` vergleicht mit einer Rechnung Streifen für Streifen.
+- **cos θ** kommt aus dem Attribut `cos_einfall` (vier Stellen) des Sensors aus 4.1, nicht aus dem auf
+  0,1° gerundeten Zustand. h und A_s kommen aus `sun.sun`.
+- **Zeit in ganzen Sekunden**, abgeschnitten: Der Minutentakt kommt um Millisekunden versetzt; sonst
+  würde manchmal erst nach 11 statt 10 min geschaltet.
+- **ΔT auf zwei Stellen gerundet:** 20,1 − 15,1 ergibt in Gleitkomma mehr als 5.
+- **`ziel` ist `none`**, wenn nicht gerechnet werden kann; `grund` nennt die Ursache. Ein
+  `input_datetime` ohne Datum zählt wie ein Helfer ohne Wert.
+- **Noch offen bis 7b:** Der erste Lauf setzt „Schwelle gekreuzt um“ nicht auf „keine“, weil er erst an
+  den Helfern des letzten Befehls erkennbar ist. Folge: höchstens ein Umschalten ohne Verzögerung.
+
 ## Testaufbau
 
 - Die Tests lesen die Jinja-Vorlagen direkt aus den Blueprint-Dateien (`tests/conftest.py`), keine
@@ -94,6 +115,9 @@ Verbindlich ist `docs/ENTWURF.md` 4.4; hier nur, wie der Blueprint es umsetzt.
   erneute Kontaktprüfung vor jedem Senden, beide Sendeblöcke gleich, kein YAML-Anker; je
   Automations-Blueprint eine minimale und eine vollständige Instanz in
   `tests/fixtures/automations.yaml`.
+- `tests/test_struktur.py`, Beschattung: Schlüssel, Pflicht, Startwerte und Selektoren der Eingaben,
+  `mode`, `stored_traces`, `min_version`, oben nur Eingaben, jeder Auslöser genau, kein Warten im
+  Ablauf und (nur PR 7a) keine Fahrt.
 - `tests/test_deploy.py`: `scripts/ha_deploy.py` ohne Netz.
 - `tests/test_bilder.py`: Jedes Zeichenskript läuft mit `--ziel` in eine temporäre Datei; das
   Ergebnis muss Byte für Byte der eingecheckten SVG unter `docs/bilder/` entsprechen. Die
@@ -114,12 +138,12 @@ Verbindlich ist `docs/ENTWURF.md` 4.4; hier nur, wie der Blueprint es umsetzt.
   Selektor und Namen hinter `action:` zählen nicht, `action: script.<name>` schon) und keine
   `device_id`/`area_id`. Die Domänen stehen in einer festen Liste. `TestErkennung` prüft die
   Erkennung selbst. Ob HA das Skript ausführt, zeigt nur der Test am Gerät.
-- **Beschattung (Etappe 7), Pflichtliste:** Die Eigenheiten im Skill `sonnengeometrie`
-  Abschnitt 6 haben noch keine Tests, weil es den Blueprint noch nicht gibt. Mit ihm kommen
-  Tests für: h ≤ 0 oder cos θ ≤ 0 (auch während der Verzögerung), ohne Treffer 100,
-  Glas-Unterkante trifft (0 bzw. p_min), unterster Treffer, Vorzeichen von y_T, Hitze 55°/150°
-  ist nicht der Sonderfall, p_min begrenzt vor der Kalibrierung, 63,9 gegen 63,8, dazu alle
-  Prüfwerte aus ENTWURF 4.3.
+- **Beschattung:** `conftest.py::fuehre_aus` spielt `actions:` durch: `variables`, `if`/`then` mit
+  Vorlagen-Bedingung und die benutzten Dienste, die in die Zustandstabelle schreiben
+  (`last_changed` nur bei einem Wechsel). Jeder andere Schritt ist ein Fehler, kein stilles
+  Überspringen. So laufen Tests über mehrere Minuten. `TestBeschattungRechnung` deckt die Eigenheiten
+  im Skill `sonnengeometrie` Abschnitt 6 und die Prüfwerte zu Regeln, Modus und Kalibrierung ab;
+  Fahrt-Filter, Handbedienung und Fehlversuche kommen mit 7b bis 7d.
 - Die CI lässt zusätzlich echtes Home Assistant die Konfiguration prüfen, mit
   `--fail-on-warnings`. Grenze: Schemafehler einer Template-Instanz (z. B. unbekannter
   Schlüssel) verwirft HA, die CI bleibt grün, nur eine Meldung im Log – belegt (Gegenprobe
@@ -279,6 +303,30 @@ geprüft, ob die Tests anschlagen.
 | 4 | Helligkeit: `is_number` für `kwp`, PR und `lux_pro_w_m2` entfernt – **erst nicht erkannt** (Text und `None` fängt schon `float(0) > 0`, nur `"inf"` nicht; Befund `test-manager`), `"inf"`/`"nan"` ergänzt | `test_zahleneingabe_ungueltig_nicht_verfuegbar` |
 | 4 | Helligkeit: Einheit nur in `einstrahlung_w_m2` beim Laden gelesen – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_einheit_bei_jeder_berechnung_gelesen` |
 | 4 | Helligkeit: `[x, 0] \| max` statt `[0, x] \| max` (Attribute zeigen `-0.0`; Befund `ha-experte`) | `test_minus_null_wird_null` |
+| 7a | Beschattung: Vorzeichen von y_T; Prüfung z > z_Ziel entfernt (je einzeln) | `test_tisch` |
+| 7a | Beschattung: \|cos Δ\| statt cos Δ; Laibung in x bzw. in z vergessen (je einzeln) | `test_tisch`, `test_boden`, `test_gegen_unabhaengige_rechnung` |
+| 7a | Beschattung: Bedingung für die hintere Tischkante entfernt | `test_tisch`, `test_gegen_unabhaengige_rechnung` |
+| 7a | Beschattung: oberster statt unterster Treffer; A_f nicht abgezogen | `test_tisch`, `test_boden` und 10 weitere |
+| 7a | Beschattung: p_min gilt auch für den Tisch bzw. nicht für den Boden | `test_tisch_darf_unter_die_mindestposition` bzw. `test_boden` |
+| 7a | Beschattung: unbekannte Präsenz zählt wie belegt (Raum, Tisch) bzw. bei p_unten wie leer | `test_praesenz_unbekannt_kein_fleck_ziel` bzw. `test_hitze` |
+| 7a | Beschattung: Schalter „Fleck-Regel“ nicht beachtet | `test_schalter_fleck_regel_aus_oder_ohne_wert` |
+| 7a | Beschattung: h ≥ 0 statt h > 0; cos θ ≥ 0 statt > 0 | `test_kein_strahl`; `test_kein_strahl_bei_cos_genau_null` |
+| 7a | Beschattung: Schwelle exklusiv; ausgefallene Helligkeit zählt als hell | `test_schwelle_inklusiv_und_ausfall` |
+| 7a | Beschattung: Zeit mit Sekundenbruchteilen (Minutentakt schaltet eine Minute zu spät) | `test_verzoegerung_ueber_minuten` |
+| 7a | Beschattung: Bruchteile von `last_changed` nicht abgeschnitten – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_modus_mindestzeit_mit_bruchteilen_von_sekunden` |
+| 7a | Beschattung: Ziel nimmt `hell` oder `sonne_bisher` statt `sonne` (Verzögerung wirkungslos) – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_verzoegerung_wirkt_auf_das_ziel` |
+| 7a | Beschattung: Startwert fest in der Vorlage statt der Eingabe (acht Eingaben, je einzeln) – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_eingabe_wirkt` |
+| 7a | Beschattung: Hitzeschutz fällt bei vertauschten Winkeln aus – **erst nicht erkannt** (Befund `test-manager`), Test nachgeschärft | `test_hitze_winkel_gleich_oder_vertauscht` |
+| 7a | Beschattung: Hitze-Regel erst einen Lauf nach dem Umschalten – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_hitze_schon_im_umschaltlauf` |
+| 7a | Beschattung: Zeitpunkt in der Zukunft nicht abgefangen – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_schwelle_in_der_zukunft_beginnt_jetzt` |
+| 7a | Beschattung: ΔT nicht gerundet; Grenzen ΔT und T_außen einschließlich (je einzeln) | `test_modus` |
+| 7a | Beschattung: Grenzen `innen_warm` und `innen_kalt` einschließlich – **erst nicht erkannt** (eigener Lauf), Test ergänzt | `test_modus_grenzen_ein`, `test_modus_grenzen_aus` |
+| 7a | Beschattung: Modus schaltet bei fehlender Temperatur | `test_modus_bleibt_bei_ausfall` |
+| 7a | Beschattung: Kalibrierung auch an den Endlagen; `p_motor` abgeschnitten statt gerundet | `test_kalibrierung`; `test_kalibrierung_aus_ungerundetem_tischwert` |
+| 7a | Beschattung: Einzelprüfung auf `elevation`, `neigung`, `azimut`, `has_time`, fehlenden Modus-Helfer entfernt – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_ausfall_kein_ziel_und_kein_fehler` |
+| 7a | Beschattung: Prüfung auf `y_f` entfernt – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_masse_unbrauchbar` |
+| 7a | Beschattung: Helfer trotz Ausfall geschrieben; Helfer jede Minute geschrieben | `test_ausfall_helfer_schreibt_nichts`; `test_ruhe_schreibt_nichts` |
+| 7a | Beschattung: `stored_traces` entfernt; Zustand in den obersten `variables:` gelesen | `test_beschattung_kopf`; `test_beschattung_liest_zustaende_erst_im_ablauf` |
 
 ## Workflows
 

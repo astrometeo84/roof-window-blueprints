@@ -195,7 +195,7 @@ auf der Fläche ab etwa 40 000 lx. Die Umrechnung ist eine Schätzung (etwa ±15
 ### 4.3 Automations-Blueprint „Beschattung“
 
 Neu gefasst am 29.11.2026, ergänzt am 04.12.2026 nach Tests am Gerät und am 22.12.2026 um die
-offenen Punkte aus Abschnitt 8 (nur Spezifikation, gebaut wird in Etappe 7). Die früheren Varianten A/B/C und die feste `position_beschattung` entfallen.
+offenen Punkte aus Abschnitt 8. Gebaut wird in Etappe 7 in vier PRs (Umsetzung). Die früheren Varianten A/B/C und die feste `position_beschattung` entfallen.
 Grundlage ist der Entscheidungsbaum; die Maße zeigt die
 [Skizze](bilder/dachfenster-geometrie.svg). Maßgeblich ist der Text, das Bild ist die Übersicht.
 
@@ -243,7 +243,9 @@ Großbuchstaben nur für A_f, A_s, P, G, E und T. Positionen in % wie in HA: 0 =
   Sensor aus 4.2 (E)
 - Raumtemperatur T_innen, Außentemperatur T_außen (eigener Sensor im Schatten)
 - Präsenz als `binary_sensor`: „Raum belegt“ und „Schreibtisch belegt“. Beide sind
-  optional. Fehlt einer oder hat er keinen Wert, ist die Präsenz **unbekannt**: kein Boden- bzw.
+  optional und eine Mehrfachauswahl mit Startwert `[]` (ein geleertes Einzelfeld kann HA als `""`
+  speichern, das macht die Automation ungültig). Einer an = belegt, alle aus = leer, sonst unbekannt.
+  Fehlt einer oder hat er keinen Wert, ist die Präsenz **unbekannt**: kein Boden- bzw.
   Tisch-Ziel, p_unten = p_min, und eine Handpause endet nur über ihre Höchstdauer. Wie die Sensoren
   aus Präsenzsensor und Leistungssensor entstehen, klärt ein eigenes Arbeitspaket.
 - Dashboard-Schalter „Fleck-Regel“ und „Automatik Dachfenster“
@@ -386,7 +388,8 @@ unbekannt).
    über 5 %, gilt das Morgen-Öffnen als erfolgt; auch das Öffnen von Hand zählt ab über 5 %. Verpasst
    ist das Morgen-Öffnen nur, wenn zur Öffnungszeit selbst eine Pause lief. Stand es schon aus und
    beginnt erst danach eine Pause, wird es nachgeholt, ebenso wenn Home Assistant zur Öffnungszeit nicht
-   lief. Das Ende der Pause beendet auch eine Handpause.
+   lief. Das Ende der Pause beendet auch eine Handpause. „Modus warm“ und „Sonne“ laufen während der
+   Pause weiter; sonst begännen ihre Verzögerungen danach neu.
 2. **Rollladen nicht verfügbar** (`unavailable` oder `unknown`): keine Fahrt, keine Prüfung auf
    Handbedienung. Nach der Rückkehr dieselbe Wartezeit wie in Schritt 5 (gemessen ab
    `last_changed` des Rollladens), dann normal weiter:
@@ -476,12 +479,29 @@ unbekannt).
    | Schließen für den belegten Tisch | 10 % | 5 min |
    | Beschattung auf 0 % oder 100 % | keine | 20 min, Schließen für den Tisch 5 min |
    | Nachtmodus, Morgen-Öffnen | keine | keiner, nur die Wartezeit |
+
+   „Schließen für den belegten Tisch“ gilt, wenn das Tisch-Ziel allein, als Motorposition, mindestens
+   10 % unter der gemeldeten Position liegt. Gefahren wird dann auf das Gesamtziel, auch wenn die
+   Hitze-Regel oder das Boden-Ziel noch tiefer liegt.
+
 7. `cover.set_cover_position`. Position, Zeitpunkt und Ausgangsposition werden **vor** dem Senden in die
    Helfer geschrieben (ADR-0004).
 
 **Umsetzung:** `min_version: 2025.4.0`; `mode: queued`, `max: 10`, `max_exceeded: silent`; alle Werte erst in `actions:` lesen, weil HA oberste `variables:` und
-`conditions:` vor dem Warten in der Schlange auswertet; kein `delay` und kein `wait` im Lauf. Neben den
-Eingängen lösen ein Minutentakt, der HA-Start und das Neuladen der Automationen die Auswertung aus.
+`conditions:` vor dem Warten in der Schlange auswertet; kein `delay` und kein `wait` im Lauf.
+
+Auslöser: ein Minutentakt, der HA-Start, das Neuladen der Automationen und Änderungen von Rollladen,
+Fensterkontakt, Präsenz, Pause-Helfer, Nachtmodus-Helfer und den zwei Schaltern. Helligkeit,
+Einfallswinkel, Sonnenstand und Temperaturen lösen nicht aus; für sie genügt der Minutentakt (die
+PV-Leistung kann sich alle paar Sekunden ändern, jeder Lauf kostet Trace, Logbucheintrag und
+Schreibungen in die Datenbank).
+
+Der Blueprint bringt `trace: stored_traces: 60` mit, sonst verdrängt der Minutentakt die 5 Traces von
+HA in 5 min. Keine Eingabe; `trace:` in der Automation hat Vorrang.
+
+Gebaut wird in vier PRs: 7a Rechnung und Ziel (ohne Fahrt), 7b Fahren am Tag, 7c Handbedienung und
+Fehlversuche, 7d Nachtmodus und Morgen-Öffnen. Neue Pflichteingaben dazwischen sind kein `feat!`, weil
+der Blueprint noch nie veröffentlicht war; ein Release gibt es erst nach 7d.
 
 **Eingaben** (alle Zahlen sind Startwerte, im Blueprint einstellbar)
 
@@ -498,6 +518,18 @@ Eingängen lösen ein Minutentakt, der HA-Start und das Neuladen der Automatione
 Pflicht ohne Startwert sind außerdem Rollladen, Fensterkontakt, die Sensoren aus 4.1 und 4.2, beide
 Temperaturen, Pause-Helfer, Nachtmodus-Helfer, Öffnungszeit, Empfänger der Meldung, die zwei
 Dashboard-Schalter und die zehn Helfer für den Zustand. Optional sind nur die beiden Präsenzsensoren.
+
+Die Schlüssel sind festgelegt (wie in 4.4); eine spätere Umbenennung bricht Einrichtungen (`feat!:`):
+
+| PR | Schlüssel |
+|---|---|
+| 7a, Eingänge | `sonneneinfall`, `helligkeit`, `temperatur_innen`, `temperatur_aussen`, `raum_belegt`, `schreibtisch_belegt`, `fleck_regel` |
+| 7a, Helfer | `modus_warm_helfer`, `sonne_helfer`, `schwelle_helfer` |
+| 7a, Regeln | `helligkeit_schwelle`, `sonne_ein_minuten`, `sonne_aus_minuten`, `delta_t_warm`, `delta_t_kalt`, `aussen_warm`, `aussen_kalt`, `innen_warm`, `innen_kalt`, `modus_minuten`, `winkel_auf`, `winkel_zu`, `mindestposition` |
+| 7a, Maße | `z_k`, `s_f`, `l_f`, `y_f`, `b_f`, `laibungstiefe`, `x_s`, `y_s`, `t_s`, `b_s`, `z_s`, `x_max`, `aufsetzpunkt`, `glas_endpunkt` |
+| 7b | `rollladen`, `fensterkontakt`, `pause`, `automatik`, `oeffnungszeit`, `befehl_position_helfer`, `befehl_zeit_helfer`, `ausgangsposition_helfer`, `fahrt_aenderung`, `fahrt_abstand`, `tisch_aenderung`, `tisch_abstand`, `wartezeit`, `toleranz` |
+| 7c | `empfaenger`, `handpause_helfer`, `versuch_abstand`, `handpause_lang_ab`, `handpause_kurz_stunden`, `raum_leer_minuten` |
+| 7d | `nachtmodus`, `morgen_erfolgt_helfer`, `morgen_verpasst_helfer`, `nacht_erledigt_helfer` |
 
 **Spätere Optionen:** Tageshöchsttemperatur aus der Vorhersage statt der aktuellen
 Außentemperatur; Eingabe für die Raumbreite; eigene Schwelle für das Tisch-Ziel; Korrektur
@@ -538,6 +570,13 @@ x_S 2,0 m, t_S 0,8 m, y_S 0,6 m, b_S 1,6 m, z_S 0,75 m; d = 0, wenn nichts ander
 | Fleck und Hitze, h ≤ 0 | −5° / 0° | 100 / 100 |
 | Fleck und Hitze, h genau 0 (keine Division durch 0) | 0° / 0° | 100 / 100 |
 | Fleck und Hitze, cos θ ≤ 0 | 10° / 180° | 100 / 100 |
+| Tisch, cos Δ < 0, x_S 0,4 m | 60° / 120° | 43,5 |
+| Boden, cos Δ < 0, x_max 0,4 m | 60° / 120° | 75,1 |
+| Tisch, Glasstreifen mit z ≤ z_Ziel, z_K 0,4 m, x_S 0,2 m | 39° / 0° | 20,7 |
+| Tisch abgeschaltet, t_S = 0 oder b_S = 0 | 39° / 0° | 100 |
+| Boden abgeschaltet, x_max = 0 | 39° / 0° | 100 |
+| Boden (x_max 3,0 m) und Tisch, Präsenz unbekannt | 39° / 0° | 100 |
+| Hitze, Präsenz unbekannt (p_unten = p_min = 20) | 18° / 0° | 36,7 |
 
 Bei der Kalibrierung ist der Eingang 66,5 % gerundet. Rechnet man mit dem ungerundeten Tischwert
 weiter, ergibt sich 63,8 %.
@@ -572,7 +611,8 @@ weiter, ergibt sich 63,8 %.
 | 60 → 50 %, 4 min, Schließen für den Tisch | keine Fahrt |
 | 40 → 60 %, 5 min, Öffnen bei belegtem Tisch | keine Fahrt |
 | 99 → 100 %, 30 min, letzter Befehl 100 % bestätigt | nichts senden |
-| 100 → 0 %, Nachtmodus, letzter Befehl 0 % bestätigt, danach von Hand geöffnet | Fahrt |
+| 100 → 0 %, Nachtmodus geht an, letzter Befehl 0 % bestätigt, danach von Hand geöffnet | Fahrt |
+| 100 → 0 %, Nachtmodus weiter an und schon erledigt, danach von Hand geöffnet | nichts senden |
 | 3 → 0 %, 3 min, Nachtmodus, letzter Befehl 3 % bestätigt | Fahrt |
 
 | Letzter Befehl / Ausgangsposition / Position, Wartezeit vorbei | erwartet |
@@ -1466,8 +1506,8 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
   - Im Winter eine ganze Fahrt nachmessen: Dauert sie bei Kälte oder schwachem Akku länger als 120 s,
     sieht sie wie ein nicht ausgeführter Befehl aus.
   - Akku im ersten Sommer beobachten (Abschnitt 2).
-  - Prüfwerte für cos Δ < 0, Glasstreifen mit z ≤ z_Ziel, abgeschaltete Ziele und p_unten bei
-    unbekannter Präsenz: in Etappe 7 mit den Tests.
+  - ~~Prüfwerte für cos Δ < 0, Glasstreifen mit z ≤ z_Ziel, abgeschaltete Ziele und p_unten bei
+    unbekannter Präsenz~~ festgelegt am 22.12.2026 (4.3, Prüfwerte), unabhängig nachgerechnet.
   - Über den Winter mit 4.1 und 4.2 prüfen, ob 40 000 lx auch für das Tisch-Ziel passen.
   - Live-Test Gateway aus: Meldet HA beim Senden einen Fehler, und nach wie vielen Minuten ist der
     Rollladen `unavailable`? Geht `opening`/`closing` danach von selbst zurück? Sonst wartet die
@@ -1573,7 +1613,7 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
 4. Template-Blueprint 4.2 mit Tests
 5. Live-Prüfung (optional, 7.5)
 6. Automations-Blueprint 4.4 (Warnung)
-7. Automations-Blueprint 4.3 (Beschattung)
+7. Automations-Blueprint 4.3 (Beschattung), in vier PRs 7a–7d (4.3, Umsetzung)
 8. `docs/anleitung.md` und `docs/entwicklung.md`
 9. Release 0.1.0: Release-PR mergen
 

@@ -820,3 +820,113 @@ def test_warnung_ohne_yaml_anker():
     """Anker nur mit Beleg, dass HA sie beim Laden und Import auflöst (Freigabe 17.12.2026)."""
     text = WARNUNG.read_text(encoding="utf-8")
     assert not re.search(r"(?m)(:\s|-\s)[&*]\w", text)
+
+
+# ==========================================================================
+# Beschattung (docs/ENTWURF.md 4.3, Stand PR 7a)
+# ==========================================================================
+BESCHATTUNG = BLUEPRINT_ORDNER / "automation" / "dachfenster" / "beschattung.yaml"
+
+# Äußere Vorgabe aus docs/ENTWURF.md 4.3, hier einmal ausgeschrieben.
+BESCHATTUNG_PFLICHT = {
+    "sonneneinfall", "helligkeit", "temperatur_innen", "temperatur_aussen", "fleck_regel",
+    "modus_warm_helfer", "sonne_helfer", "schwelle_helfer", "z_k", "s_f", "l_f", "y_f", "b_f"}
+BESCHATTUNG_STARTWERTE = {
+    "raum_belegt": [], "schreibtisch_belegt": [],
+    "helligkeit_schwelle": 40000, "sonne_ein_minuten": 10, "sonne_aus_minuten": 30,
+    "delta_t_warm": 5, "delta_t_kalt": 3, "aussen_warm": 28, "aussen_kalt": 27,
+    "innen_warm": 23, "innen_kalt": 22, "modus_minuten": 30,
+    "winkel_auf": 60, "winkel_zu": 20, "mindestposition": 20,
+    "x_max": 0, "x_s": 0, "y_s": 0, "t_s": 0, "b_s": 0, "z_s": 0,
+    "laibungstiefe": 0, "aufsetzpunkt": 0, "glas_endpunkt": 100,
+}
+
+
+@pytest.fixture(scope="module")
+def beschattung():
+    return load_blueprint(BESCHATTUNG)
+
+
+def test_beschattung_eingaben_und_pflicht(beschattung):
+    eingaben = all_inputs(beschattung)
+    assert set(eingaben) == BESCHATTUNG_PFLICHT | set(BESCHATTUNG_STARTWERTE)
+    assert {n for n, e in eingaben.items() if "default" not in e} == BESCHATTUNG_PFLICHT
+    for name, wert in BESCHATTUNG_STARTWERTE.items():
+        assert eingaben[name]["default"] == wert, name
+        zahl = eingaben[name]["selector"].get("number")
+        assert zahl is None or zahl["min"] <= wert <= zahl["max"], name
+
+
+def test_beschattung_zugeklappte_abschnitte_mit_startwert(beschattung):
+    """Blueprint-Schema: jede Eingabe in einem zugeklappten Abschnitt braucht einen Startwert."""
+    for name, abschnitt in beschattung["blueprint"]["input"].items():
+        if abschnitt.get("collapsed"):
+            assert all("default" in e for e in abschnitt["input"].values()), name
+
+
+def test_beschattung_selektoren(beschattung):
+    e = all_inputs(beschattung)
+    assert _filter(e["sonneneinfall"]) == [{"domain": "sensor"}]
+    assert _filter(e["helligkeit"]) == [{"domain": "sensor", "device_class": "illuminance"}]
+    for name in ("temperatur_innen", "temperatur_aussen"):
+        assert _filter(e[name]) == [{"domain": "sensor", "device_class": "temperature"}], name
+    for name in ("raum_belegt", "schreibtisch_belegt"):
+        # multiple und Startwert []: "" ließe HA die Automation verwerfen (State-Trigger).
+        assert _filter(e[name]) == [{"domain": "binary_sensor"}], name
+        assert e[name]["selector"]["entity"]["multiple"] is True, name
+    for name in ("fleck_regel", "modus_warm_helfer", "sonne_helfer"):
+        assert _filter(e[name]) == [{"domain": "input_boolean"}], name
+    assert _filter(e["schwelle_helfer"]) == [{"domain": "input_datetime"}]
+    einheiten = {
+        "lx": {"helligkeit_schwelle"},
+        "min": {"sonne_ein_minuten", "sonne_aus_minuten", "modus_minuten"},
+        "K": {"delta_t_warm", "delta_t_kalt"},
+        "°C": {"aussen_warm", "aussen_kalt", "innen_warm", "innen_kalt"},
+        "°": {"winkel_auf", "winkel_zu"},
+        "%": {"mindestposition", "aufsetzpunkt", "glas_endpunkt"},
+        "m": {"z_k", "s_f", "l_f", "y_f", "b_f", "laibungstiefe", "x_max", "x_s", "y_s", "t_s", "b_s", "z_s"},
+    }
+    zahlen = {n: f["selector"]["number"] for n, f in e.items() if "number" in f["selector"]}
+    assert set(zahlen) == set().union(*einheiten.values())
+    for einheit, namen in einheiten.items():
+        for name in namen:
+            assert zahlen[name]["unit_of_measurement"] == einheit, name
+    # l_f und b_f stehen im Nenner bzw. machen das Fenster aus: nie 0.
+    assert zahlen["l_f"]["min"] > 0 and zahlen["b_f"]["min"] > 0
+
+
+def test_beschattung_kopf(beschattung):
+    assert beschattung["blueprint"]["homeassistant"]["min_version"] == "2025.4.0"
+    assert (beschattung["mode"], beschattung["max"], beschattung["max_exceeded"]) == ("queued", 10, "silent")
+    assert beschattung["trace"] == {"stored_traces": 60}
+    # Oberste conditions: wertet HA vor dem Warten in der Schlange aus.
+    assert "conditions" not in beschattung
+
+
+def test_beschattung_liest_zustaende_erst_im_ablauf(beschattung):
+    """Oberste variables: rendert HA vor dem Warten in der Schlange; dort nur Eingaben."""
+    for name, wert in beschattung["variables"].items():
+        assert wert == ("INPUT", name)
+
+
+def test_beschattung_ausloeser(beschattung):
+    """Helligkeit, Winkel, Sonnenstand und Temperaturen lösen nicht aus (Minutentakt genügt)."""
+    assert beschattung["triggers"] == [
+        {"trigger": "time_pattern", "id": "minute", "minutes": "/1"},
+        {"trigger": "homeassistant", "id": "start", "event": "start"},
+        {"trigger": "event", "id": "neu_geladen", "event_type": "automation_reloaded"},
+        # to: null = jede Zustandsänderung, aber keine reinen Attributänderungen.
+        {"trigger": "state", "id": "raum", "entity_id": ("INPUT", "raum_belegt"), "to": None},
+        {"trigger": "state", "id": "schreibtisch", "entity_id": ("INPUT", "schreibtisch_belegt"), "to": None},
+        {"trigger": "state", "id": "fleck_regel", "entity_id": ("INPUT", "fleck_regel"), "to": None},
+    ]
+
+
+def test_beschattung_ablauf_ohne_warten_und_noch_ohne_fahrt(beschattung):
+    aktionen = set()
+    for schritt in _alle_schritte(beschattung["actions"]):
+        assert not {"delay", "wait_template", "wait_for_trigger"} & set(schritt)
+        if "action" in schritt:
+            aktionen.add(schritt["action"])
+            assert schritt["target"]["entity_id"][0] == "INPUT"
+    assert aktionen and not any("cover" in a for a in aktionen), "gefahren wird erst ab PR 7b"

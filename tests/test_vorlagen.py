@@ -20,6 +20,7 @@ from conftest import (
     FakeState,
     all_inputs,
     blueprint_variablen,
+    fuehre_aus,
     ha_slugify,
     input_default,
     load_blueprint,
@@ -172,6 +173,46 @@ class TestNachbau:
         bp["trigger_variables"]["b"] = "{{ now() }}"
         with pytest.raises(NotImplementedError):
             trigger_variablen(bp, {})
+
+
+    def test_ablauf_schreibt_helfer_und_reicht_variablen_weiter(self):
+        bp = {"blueprint": {"input": {"x": {"selector": {}}}},
+              "variables": {"x": ("INPUT", "x")},
+              "actions": [
+                  {"variables": {"a": 1, "b": "{{ a + 1 }}"}},
+                  {"if": [{"condition": "template", "value_template": "{{ b == 2 }}"}],
+                   "then": [{"variables": {"c": "{{ b * 10 }}"}},
+                            {"action": "input_datetime.set_datetime",
+                             "target": {"entity_id": ("INPUT", "x")},
+                             "data": {"timestamp": "{{ c }}"}}]},
+                  {"if": [{"condition": "template", "value_template": "{{ 'ja' }}"}],
+                   "then": [{"variables": {"nie": 1}}]}]}
+        h = FakeHass().set("input_datetime.t", "alt", has_date=True).seit("input_datetime.t", JETZT - timedelta(1))
+        werte, gesendet = fuehre_aus(bp, h, {"x": "input_datetime.t"})
+        assert werte["c"] == 20 and "nie" not in werte
+        assert gesendet == [("input_datetime.set_datetime", "input_datetime.t", {"timestamp": 20})]
+        z = h.zustand("input_datetime.t")
+        assert z.attributes == {"has_date": True, "timestamp": 20.0} and z.last_changed == JETZT
+
+    @pytest.mark.parametrize(("dienst", "alt", "neu"), [
+        ("input_boolean.turn_on", "off", "on"), ("input_boolean.turn_off", "on", "off"),
+        ("input_boolean.turn_on", "on", "on")])
+    def test_ablauf_schalter_last_changed_nur_bei_wechsel(self, dienst, alt, neu):
+        frueher = JETZT - timedelta(hours=1)
+        h = FakeHass().set("input_boolean.t", alt).seit("input_boolean.t", frueher)
+        bp = {"blueprint": {"input": {}},
+              "actions": [{"action": dienst, "target": {"entity_id": "input_boolean.t"}}]}
+        fuehre_aus(bp, h, {})
+        z = h.zustand("input_boolean.t")
+        assert z.state == neu and z.last_changed == (frueher if alt == neu else JETZT)
+
+    @pytest.mark.parametrize("schritt", [
+        {"delay": "00:01"}, {"wait_template": "{{ true }}"},
+        {"action": "cover.open_cover", "target": {"entity_id": "cover.t"}},
+        {"if": [{"condition": "state", "entity_id": "x", "state": "on"}], "then": []}])
+    def test_ablauf_unbekannter_schritt_ist_ein_fehler(self, schritt):
+        with pytest.raises(NotImplementedError):
+            fuehre_aus({"blueprint": {"input": {}}, "actions": [schritt]}, FakeHass().set("cover.t", "open"), {})
 
 
 def test_eingaben_auch_in_abschnitten():
@@ -1182,3 +1223,454 @@ class TestDachfensterOffenWarnung:
         assert _vars(warnung, h, {"id": "regen"})["melden"] is False
         v = _vars(warnung, h, {"id": "zu"})
         assert v["melden"] is False and v["text"] == ""
+
+
+# ==========================================================================
+# 4.3 Beschattung (PR 7a: Rechnung und Ziel, ohne Fahrt)
+# ==========================================================================
+BESCHATTUNG = BLUEPRINT_ORDNER / "automation" / "dachfenster" / "beschattung.yaml"
+B = {
+    "sonneneinfall": "sensor.t_einfall", "helligkeit": "sensor.t_lx",
+    "temperatur_innen": "sensor.t_innen", "temperatur_aussen": "sensor.t_aussen",
+    "fleck_regel": "input_boolean.t_fleck", "modus_warm_helfer": "input_boolean.t_warm",
+    "sonne_helfer": "input_boolean.t_sonne", "schwelle_helfer": "input_datetime.t_schwelle",
+}
+RAUM, TISCH = "binary_sensor.t_raum", "binary_sensor.t_tisch"
+# Beispielmaße aus docs/ENTWURF.md 4.3 (äußere Vorgabe).
+FENSTER = {"z_k": 1.0, "s_f": 0.3, "l_f": 1.18, "y_f": 1.0, "b_f": 0.94}
+TISCHMASSE = {"x_s": 2.0, "t_s": 0.8, "y_s": 0.6, "b_s": 1.6, "z_s": 0.75}
+A_F, BETA = 200, 40   # nicht 180: ein vergessenes A_f fiele sonst bei Δ = 0 nicht auf
+LANGE = timedelta(hours=5)
+HELL, DUNKEL = "60000", "5000"
+
+
+@pytest.fixture(scope="module")
+def schatten():
+    return load_blueprint(BESCHATTUNG)
+
+
+def _einfall(h, delta) -> dict:
+    """Attribute des Sensors aus 4.1, gerendert aus dessen Blueprint."""
+    sensor = load_blueprint(SONNENEINFALL)
+    kontext = blueprint_variablen(sensor, {"azimut": A_F, "neigung": BETA})
+    return {n: render(v, _sonne(h, (A_F + delta) % 360), **kontext)
+            for n, v in sensor["sensor"]["attributes"].items()}
+
+
+def _zimmer(h=39.0, delta=0.0, lx=HELL, innen="20.0", aussen="10.0", raum="off", tisch="off",
+            fleck="on", warm="off", warm_seit=LANGE, sonne="on", schwelle=0.0) -> FakeHass:
+    """Standard: Sonne an und hell, kalt, Raum und Tisch leer."""
+    hass = _sonne(h, (A_F + delta) % 360)
+    hass.set(B["sonneneinfall"], "0", **_einfall(h, delta))
+    hass.set(B["helligkeit"], lx).set(B["temperatur_innen"], innen).set(B["temperatur_aussen"], aussen)
+    hass.set(RAUM, raum).set(TISCH, tisch).set(B["fleck_regel"], fleck)
+    hass.set(B["modus_warm_helfer"], warm).seit(B["modus_warm_helfer"], JETZT - warm_seit)
+    hass.set(B["sonne_helfer"], sonne).seit(B["sonne_helfer"], JETZT - LANGE)
+    hass.set(B["schwelle_helfer"], "x", has_date=True, has_time=True, timestamp=schwelle)
+    return hass
+
+
+def _lauf(bp, hass, **eingaben):
+    alle = {**B, **FENSTER, **TISCHMASSE, "raum_belegt": [RAUM], "schreibtisch_belegt": [TISCH], **eingaben}
+    return fuehre_aus(bp, hass, alle, trigger={"id": "minute"})
+
+
+def _werte(bp, hass, **eingaben):
+    return _lauf(bp, hass, **eingaben)[0]
+
+
+def _schritt_vorlage(bp, name):
+    treffer = [s["variables"][name] for s in bp["actions"] if name in s.get("variables", {})]
+    assert len(treffer) == 1, name
+    return treffer[0]
+
+
+def _etwa(x):
+    """„Ergebnis auf 0,1 genau“ (ENTWURF 4.3), plus Rundung von cos θ auf vier Stellen."""
+    return pytest.approx(x, abs=0.06)
+
+
+class TestBeschattungRechnung:
+    """Baustein 4.3, Schritte 1–5. Vorlagen direkt aus der Blueprint-Datei."""
+
+    # --- Fleck-Regel: Prüfwerte aus ENTWURF 4.3 ---------------------------
+    @pytest.mark.parametrize(("h", "delta", "extra", "erwartet"), [
+        (39, 0, {}, 66.5),
+        (39, 30, {}, 75.6),
+        (20, 0, {}, 18.5),
+        (60, 0, {}, 100),
+        (20, 40, {}, 33.5),                       # trifft seitlich noch
+        (20, -40, {}, 100),                       # seitlich vorbei
+        (12, 0, {}, 0),                           # Glas-Unterkante trifft
+        (9, 0, {}, 100),                          # Fleck ganz hinter dem Tisch
+        (39, 0, {"laibungstiefe": 0.3}, 61.5),
+        (39, 30, {"laibungstiefe": 0.3}, 72.5),
+        (20, 40, {"laibungstiefe": 0.3}, 100),
+        (60, 120, {"x_s": 0.4}, 43.5),            # cos Δ < 0
+        (39, 0, {"z_k": 0.4, "x_s": 0.2}, 20.7),  # Glasstreifen mit z ≤ z_Ziel
+        (39, 0, {"t_s": 0}, 100),
+        (39, 0, {"b_s": 0}, 100),
+    ])
+    def test_tisch(self, schatten, h, delta, extra, erwartet):
+        w = _werte(schatten, _zimmer(h, delta, tisch="on"), **extra)
+        assert w["p_fleck"] == _etwa(erwartet)
+        assert w["ziel"] == _etwa(erwartet)
+
+    @pytest.mark.parametrize(("h", "delta", "extra", "erwartet"), [
+        (39, 0, {"x_max": 3.0}, 70.5),
+        (39, 0, {"x_max": 3.6}, 100),
+        (20, 0, {"x_max": 3.0}, 20),              # p_min greift
+        (39, 0, {"x_max": 3.0, "laibungstiefe": 0.3}, 65.5),
+        (60, 120, {"x_max": 0.4}, 75.1),          # cos Δ < 0
+        (39, 0, {"x_max": 0}, 100),
+        (39, 0, {}, 100),                         # Startwert x_max = 0: aus
+    ])
+    def test_boden(self, schatten, h, delta, extra, erwartet):
+        assert _werte(schatten, _zimmer(h, delta, raum="on"), **extra)["p_fleck"] == _etwa(erwartet)
+
+    @pytest.mark.parametrize(("h", "boden", "tisch", "erwartet"), [
+        (39, 70.5, 66.5, 66.5), (30, 31.8, 45.2, 31.8)])
+    def test_boden_und_tisch_kleinster_wert(self, schatten, h, boden, tisch, erwartet):
+        w = _werte(schatten, _zimmer(h, 0, raum="on", tisch="on"), x_max=3.0)
+        assert w["fleck"]["boden"] == _etwa(boden) and w["fleck"]["tisch"] == _etwa(tisch)
+        assert w["p_fleck"] == _etwa(erwartet)
+
+    def test_tisch_darf_unter_die_mindestposition(self, schatten):
+        w = _werte(schatten, _zimmer(20, 0, raum="on", tisch="on"), x_max=3.0)
+        assert w["fleck"]["boden"] == 20 and w["ziel"] == _etwa(18.5)
+
+    @pytest.mark.parametrize(("raum", "tisch"), [("on", "off"), ("off", "on")])
+    def test_jedes_ziel_haengt_an_seinem_sensor(self, schatten, raum, tisch):
+        w = _werte(schatten, _zimmer(39, 0, raum=raum, tisch=tisch), x_max=3.0)
+        assert w["p_fleck"] == _etwa(70.5 if raum == "on" else 66.5)
+
+    @pytest.mark.parametrize("fleck", ["off", "unavailable", "unknown"])
+    def test_schalter_fleck_regel_aus_oder_ohne_wert(self, schatten, fleck):
+        w = _werte(schatten, _zimmer(39, 0, raum="on", tisch="on", fleck=fleck), x_max=3.0)
+        assert w["p_fleck"] == 100
+
+    def test_gegen_unabhaengige_rechnung(self, schatten):
+        """Raster gegen Streifen für Streifen (eigene Rechnung, keine Formel aus dem Blueprint)."""
+        n, getroffen = 1000, 0
+        for h in (8, 25, 41, 58, 75):
+            for delta in (-130, -65, -20, 10, 50, 110):
+                hr, d, b = (math.radians(x) for x in (h, delta, BETA))
+                if math.sin(hr) * math.cos(b) + math.cos(hr) * math.sin(b) * math.cos(d) <= 0:
+                    continue
+                soll = {"tisch": 100.0, "boden": 100.0}
+                for i in range(n, -1, -1):
+                    s = 0.3 + 1.18 * i / n
+                    x = s * math.cos(b) - 0.2 * math.sin(b)
+                    z = 1.0 + s * math.sin(b) + 0.2 * math.cos(b)
+                    weit = (z - 0.75) / math.tan(hr)
+                    xt, yt = x + weit * math.cos(d), 1.0 - weit * math.sin(d)
+                    if 0.9 <= xt <= 1.7 and yt <= 2.2 and yt + 0.94 >= 0.6:
+                        soll["tisch"] = 100 * i / n
+                    if x + z / math.tan(hr) * math.cos(d) >= 1.5:
+                        soll["boden"] = max(20, 100 * i / n)
+                w = _werte(schatten, _zimmer(h, delta, raum="on", tisch="on"),
+                           x_s=0.9, x_max=1.5, laibungstiefe=0.2)
+                assert w["fleck"] == {k: pytest.approx(v, abs=0.11) for k, v in soll.items()}, (h, delta)
+                getroffen += sum(0 < v < 100 for v in soll.values())
+        assert getroffen >= 10, "Raster prüft zu wenig echte Zwischenwerte"
+
+    # --- Präsenz -----------------------------------------------------------
+    @pytest.mark.parametrize(("zustaende", "erwartet"), [
+        ([], "unbekannt"), (["on"], "belegt"), (["off"], "leer"),
+        (["unavailable"], "unbekannt"), (["unknown"], "unbekannt"), ([None], "unbekannt"),
+        (["off", "on"], "belegt"), (["unavailable", "on"], "belegt"),
+        (["off", "off"], "leer"), (["off", "unavailable"], "unbekannt"),
+    ])
+    @pytest.mark.parametrize(("eingabe", "variable"), [
+        ("raum_belegt", "raum"), ("schreibtisch_belegt", "schreibtisch")])
+    def test_praesenz(self, schatten, eingabe, variable, zustaende, erwartet):
+        hass, ids = _zimmer(), []
+        for i, z in enumerate(zustaende):
+            ids.append(f"binary_sensor.p{i}")
+            if z is not None:
+                hass.set(ids[-1], z)
+        assert _werte(schatten, hass, **{eingabe: ids})[variable] == erwartet
+
+    @pytest.mark.parametrize("leer", ["", None])
+    def test_praesenz_leeres_feld(self, schatten, leer):
+        w = _werte(schatten, _zimmer(), raum_belegt=leer, schreibtisch_belegt=leer)
+        assert (w["raum"], w["schreibtisch"]) == ("unbekannt", "unbekannt")
+
+    def test_praesenz_einzelner_text(self, schatten):
+        assert _werte(schatten, _zimmer(raum="on"), raum_belegt=RAUM)["raum"] == "belegt"
+
+    def test_praesenz_unbekannt_kein_fleck_ziel(self, schatten):
+        w = _werte(schatten, _zimmer(39, 0), raum_belegt=[], schreibtisch_belegt=[], x_max=3.0)
+        assert w["p_fleck"] == 100
+
+    # --- Hitze-Regel -------------------------------------------------------
+    @pytest.mark.parametrize(("h", "delta", "belegt", "leer"), [
+        (18, 0, 36.7, 20.8), (40, 60, 56.6, 45.7), (55, 150, 100, 100), (60, 0, 20, 0)])
+    def test_hitze(self, schatten, h, delta, belegt, leer):
+        def p(raum):
+            return _werte(schatten, _zimmer(h, delta, raum=raum, warm="on", aussen="30.0"))["p_hitze"]
+        assert p("on") == _etwa(belegt)
+        assert p("off") == _etwa(leer)
+        assert p("unavailable") == _etwa(belegt)   # unbekannt wie belegt
+
+    def test_hitze_nur_warm(self, schatten):
+        w = _werte(schatten, _zimmer(60, 0))
+        assert w["warm"] is False and w["p_hitze"] == 100 and w["ziel"] == 100
+
+    @pytest.mark.parametrize(("h", "delta", "fleck", "hitze", "ziel"), [
+        (20, 0, 18.5, 33.4, 18.5), (39, 30, 75.6, 24.5, 24.5)])
+    def test_warm_kleinerer_wert(self, schatten, h, delta, fleck, hitze, ziel):
+        w = _werte(schatten, _zimmer(h, delta, raum="on", tisch="on", warm="on", aussen="30.0"))
+        assert (w["p_fleck"], w["p_hitze"], w["ziel"]) == (_etwa(fleck), _etwa(hitze), _etwa(ziel))
+
+    @pytest.mark.parametrize(("h", "delta", "theta_auf", "theta_zu", "erwartet"), [
+        (60, 0, 40, 40, 0), (60, 0, 30, 50, 0), (40, 60, 40, 40, 100)])
+    def test_hitze_winkel_gleich_oder_vertauscht(self, schatten, h, delta, theta_auf, theta_zu, erwartet):
+        """Kein Übergang, aber auch kein Ausfall des Hitzeschutzes."""
+        w = _werte(schatten, _zimmer(h, delta, warm="on", aussen="30.0"),
+                   winkel_auf=theta_auf, winkel_zu=theta_zu)
+        assert w["p_hitze"] == erwartet
+
+    def test_hitze_schon_im_umschaltlauf(self, schatten):
+        w = _werte(schatten, _zimmer(60, 0, raum="on", aussen="30.0"))
+        assert w["warm"] is True and w["p_hitze"] == 20
+        assert w["grund"] == "warm: Fleck- und Hitze-Regel"
+
+    # --- Kein Strahl auf dem Glas -------------------------------------------
+    @pytest.mark.parametrize(("h", "delta"), [(-5, 0), (0, 0), (10, 180)])
+    def test_kein_strahl(self, schatten, h, delta):
+        """„Sonne“ steht noch auf an (Verzögerung aus 30 min), trotzdem 100 / 100."""
+        w = _werte(schatten, _zimmer(h, delta, raum="on", tisch="on", warm="on", aussen="30.0"), x_max=0.1)
+        assert (w["p_fleck"], w["p_hitze"], w["ziel"], w["p_motor"]) == (100, 100, 100, 100)
+
+    def test_kein_strahl_bei_cos_genau_null(self, schatten):
+        """cos θ auf vier Stellen 0: wie sonne_trifft_flaeche kein Strahl, auch wenn die
+        Geometrie sonst Treffer fände."""
+        hass = _zimmer(39, 0, tisch="on")
+        hass.set(B["sonneneinfall"], "90", cos_einfall=0.0, neigung=BETA, azimut=A_F)
+        assert _werte(schatten, hass)["p_fleck"] == 100
+
+    # --- Sonne mit Verzögerung ----------------------------------------------
+    @pytest.mark.parametrize(("lx", "hell"), [("39999", False), ("40000", True), ("unavailable", False),
+                                              ("unknown", False), ("nan", False)])
+    def test_schwelle_inklusiv_und_ausfall(self, schatten, lx, hell):
+        assert input_default(schatten, "helligkeit_schwelle") == 40000
+        assert _werte(schatten, _zimmer(lx=lx))["hell"] is hell
+
+    @pytest.mark.parametrize(("sonne", "lx", "eingabe"), [
+        ("off", HELL, "sonne_ein_minuten"), ("on", DUNKEL, "sonne_aus_minuten"),
+        ("on", "unavailable", "sonne_aus_minuten")])
+    def test_verzoegerung_ueber_minuten(self, schatten, sonne, lx, eingabe):
+        """Minutentakt mit schwankenden Millisekunden: schaltet genau nach der Zeit, nicht eine
+        Minute später."""
+        minuten = input_default(schatten, eingabe)
+        assert minuten == {"sonne_ein_minuten": 10, "sonne_aus_minuten": 30}[eingabe]
+        hass = _zimmer(sonne=sonne, lx=lx)
+        for i in range(minuten + 1):
+            hass.jetzt = JETZT + timedelta(minutes=i, milliseconds=450 if i == 0 else 60)
+            w, _ = _lauf(schatten, hass)
+            if i < minuten:
+                assert hass.states[B["sonne_helfer"]][0] == sonne, i
+                assert hass.fn_state_attr(B["schwelle_helfer"], "timestamp") == JETZT.timestamp()
+        assert hass.states[B["sonne_helfer"]][0] != sonne
+        assert w["sonne"] is (sonne == "off")
+        assert hass.fn_state_attr(B["schwelle_helfer"], "timestamp") == 0
+
+    def test_rueckkehr_setzt_die_zeit_zurueck(self, schatten):
+        hass = _zimmer(sonne="off", lx=HELL, schwelle=(JETZT - timedelta(minutes=9)).timestamp())
+        hass.set(B["helligkeit"], DUNKEL)
+        _lauf(schatten, hass)
+        assert hass.fn_state_attr(B["schwelle_helfer"], "timestamp") == 0
+        hass.set(B["helligkeit"], HELL)
+        _lauf(schatten, hass)
+        assert hass.states[B["sonne_helfer"]][0] == "off"
+        assert hass.fn_state_attr(B["schwelle_helfer"], "timestamp") == JETZT.timestamp()
+
+    def test_verzoegerung_null_schaltet_sofort(self, schatten):
+        hass = _zimmer(sonne="off")
+        assert _werte(schatten, hass, sonne_ein_minuten=0)["sonne"] is True
+
+    @pytest.mark.parametrize(("sonne", "lx", "vor", "ziel"), [
+        ("on", DUNKEL, 5, 66.5), ("on", DUNKEL, 30, 100),
+        ("off", HELL, 5, 100), ("off", HELL, 10, 66.5)])
+    def test_verzoegerung_wirkt_auf_das_ziel(self, schatten, sonne, lx, vor, ziel):
+        """Eine Wolke ändert das Ziel nicht; nach Ablauf gilt der neue Stand im selben Lauf."""
+        schwelle = (JETZT - timedelta(minutes=vor)).timestamp()
+        w = _werte(schatten, _zimmer(39, 0, tisch="on", sonne=sonne, lx=lx, schwelle=schwelle))
+        assert w["ziel"] == _etwa(ziel)
+
+    def test_schwelle_in_der_zukunft_beginnt_jetzt(self, schatten):
+        """Etwa nach einer Korrektur der Uhr; sonst schaltete „Sonne“ bis dahin nicht."""
+        hass = _zimmer(sonne="off", schwelle=(JETZT + timedelta(hours=1)).timestamp())
+        _lauf(schatten, hass)
+        assert hass.fn_state_attr(B["schwelle_helfer"], "timestamp") == JETZT.timestamp()
+
+    def test_neuer_helfer_schaltet_einmal_ohne_verzoegerung(self, schatten):
+        """Einrichtungstag (Anleitung): Der Helfer steht auf 00:00 Uhr. Ändert sich mit PR 7b."""
+        heute = JETZT.replace(hour=0, minute=0, second=0).timestamp()
+        assert _werte(schatten, _zimmer(sonne="off", schwelle=heute))["sonne"] is True
+
+    def test_keine_sonne_ziel_offen(self, schatten):
+        w = _werte(schatten, _zimmer(39, 0, tisch="on", sonne="off", lx=DUNKEL))
+        assert w["p_fleck"] == _etwa(66.5) and w["ziel"] == 100 and w["p_motor"] == 100
+
+    def test_ruhe_schreibt_nichts(self, schatten):
+        """Stimmt alles, wird kein Helfer geschrieben (sonst 1440 Schreibungen am Tag)."""
+        assert _lauf(schatten, _zimmer())[1] == []
+
+    # --- Modus: Prüfwerte aus ENTWURF 4.3 -----------------------------------
+    @pytest.mark.parametrize(("bisher", "seit", "aussen", "innen", "warm"), [
+        ("off", 300, "25.0", "20.0", False),
+        ("off", 300, "25.1", "20.0", True),
+        ("off", 300, "28.1", "23.1", True),
+        ("on", 300, "25.0", "22.0", True),
+        ("on", 300, "25.0", "22.1", False),
+        ("on", 300, "27.5", "24.6", True),
+        ("off", 300, "28.0", "23.1", False),
+        ("off", 300, "26.0", "24.0", False),
+        ("on", 300, "27.0", "24.1", True),
+        ("on", 300, "26.5", "24.0", False),
+        ("on", 29, "20.0", "22.0", True),
+        ("on", 30, "20.0", "22.0", False),
+        ("off", 29, "30.0", "20.0", False),
+        ("off", 30, "30.0", "20.0", True),
+        # Gleitkomma: 20.1 − 15.1 = 5.000000000000002 ist kein ΔT > 5
+        ("off", 300, "20.1", "15.1", False),
+    ])
+    def test_modus(self, schatten, bisher, seit, aussen, innen, warm):
+        hass = _zimmer(warm=bisher, warm_seit=timedelta(minutes=seit), aussen=aussen, innen=innen)
+        w, gesendet = _lauf(schatten, hass)
+        assert w["warm"] is warm
+        assert hass.states[B["modus_warm_helfer"]][0] == ("on" if warm else "off")
+        assert len(gesendet) == (warm != (bisher == "on"))
+
+    @pytest.mark.parametrize(("aussen", "innen", "extra", "warm"), [
+        ("29.0", "24.5", {}, True),                      # ΔT 4,5: nur über die Grenzen
+        ("29.0", "24.5", {"innen_warm": 25}, False),
+        ("29.0", "24.5", {"aussen_warm": 30}, False),
+        ("29.0", "23.0", {"delta_t_warm": 10}, False),   # genau die Grenze: nicht „über“
+        ("29.0", "23.1", {"delta_t_warm": 10}, True)])
+    def test_modus_grenzen_ein(self, schatten, aussen, innen, extra, warm):
+        assert _werte(schatten, _zimmer(aussen=aussen, innen=innen), **extra)["warm"] is warm
+
+    @pytest.mark.parametrize(("aussen", "innen", "extra", "warm"), [
+        ("27.5", "26.0", {}, True),
+        ("27.5", "26.0", {"innen_kalt": 26.5}, False),
+        ("27.5", "26.0", {"aussen_kalt": 28}, False),
+        ("27.5", "22.0", {"delta_t_kalt": 10}, True),    # genau die Grenze: nicht „unter“
+        ("27.5", "21.9", {"delta_t_kalt": 10}, False)])
+    def test_modus_grenzen_aus(self, schatten, aussen, innen, extra, warm):
+        assert _werte(schatten, _zimmer(warm="on", aussen=aussen, innen=innen), **extra)["warm"] is warm
+
+    def test_modus_mindestzeit_mit_bruchteilen_von_sekunden(self, schatten):
+        """last_changed hat in HA Mikrosekunden; umgeschaltet wird trotzdem nach 30, nicht 31 min."""
+        hass = _zimmer(warm="on", aussen="20.0", innen="22.0")
+        hass.seit(B["modus_warm_helfer"], JETZT - timedelta(minutes=30) + timedelta(milliseconds=450))
+        hass.jetzt = JETZT + timedelta(milliseconds=60)
+        assert _werte(schatten, hass)["warm"] is False
+
+    # --- Eingaben wirken (nicht nur ihre Startwerte) -------------------------
+    @pytest.mark.parametrize(("eingabe", "zimmer", "extra", "variable", "erwartet"), [
+        ({"mindestposition": 40}, {"h": 20, "raum": "on"}, {"x_max": 3.0}, "p_fleck", 40),
+        ({"mindestposition": 40}, {"h": 60, "raum": "on", "warm": "on", "aussen": "30.0"}, {}, "p_hitze", 40),
+        ({"delta_t_warm": 8}, {"aussen": "26.0"}, {}, "warm", False),
+        ({"delta_t_kalt": 1}, {"warm": "on", "aussen": "25.0", "innen": "22.1"}, {}, "warm", True),
+        ({"helligkeit_schwelle": 70000}, {}, {}, "hell", False),
+        ({"modus_minuten": 60}, {"warm": "on", "warm_seit": timedelta(minutes=45), "aussen": "20.0",
+                                 "innen": "22.0"}, {}, "warm", True),
+        ({"sonne_aus_minuten": 5}, {"lx": DUNKEL, "schwelle": (JETZT - timedelta(minutes=6)).timestamp()},
+         {}, "sonne", False),
+        ({"winkel_auf": 90}, {"h": 40, "delta": 60, "raum": "on", "warm": "on", "aussen": "30.0"},
+         {}, "p_hitze", 37.1),
+        ({"winkel_zu": 40}, {"h": 40, "delta": 60, "raum": "on", "warm": "on", "aussen": "30.0"},
+         {}, "p_hitze", 28.2),
+    ])
+    def test_eingabe_wirkt(self, schatten, eingabe, zimmer, extra, variable, erwartet):
+        w = _werte(schatten, _zimmer(**zimmer), **extra, **eingabe)
+        assert w[variable] == (_etwa(erwartet) if not isinstance(erwartet, bool) else erwartet)
+        ohne = _werte(schatten, _zimmer(**zimmer), **extra)
+        assert ohne[variable] != w[variable], "Testfall unterscheidet den Startwert nicht"
+
+    @pytest.mark.parametrize("bisher", ["on", "off"])
+    @pytest.mark.parametrize(("aussen", "innen"), [
+        ("unavailable", "20.0"), ("35.0", "unknown"), ("nan", "20.0"), ("unavailable", "unavailable")])
+    def test_modus_bleibt_bei_ausfall(self, schatten, bisher, aussen, innen):
+        w, gesendet = _lauf(schatten, _zimmer(warm=bisher, aussen=aussen, innen=innen))
+        assert w["warm"] is (bisher == "on") and gesendet == []
+
+    # --- Kalibrierung -------------------------------------------------------
+    @pytest.mark.parametrize(("glas", "motor"), [(66.5, 63.9), (20, 24.8), (0, 0), (100, 100)])
+    def test_kalibrierung(self, schatten, glas, motor):
+        """Eingang gerundet wie in der Tabelle, deshalb die Vorlage einzeln."""
+        w = render(_schritt_vorlage(schatten, "p_motor_genau"), FakeHass(),
+                   ziel=glas, aufsetzpunkt=8, glas_endpunkt=92)
+        assert w == pytest.approx(motor, abs=0.05)
+
+    def test_kalibrierung_aus_ungerundetem_tischwert(self, schatten):
+        w = _werte(schatten, _zimmer(39, 0, tisch="on"), aufsetzpunkt=8, glas_endpunkt=92)
+        assert w["p_motor_genau"] == pytest.approx(63.8, abs=0.05)
+        assert w["p_motor"] == 64 and isinstance(w["p_motor"], int)
+
+    def test_mindestposition_vor_der_kalibrierung(self, schatten):
+        w = _werte(schatten, _zimmer(20, 0, raum="on"), x_max=3.0, aufsetzpunkt=8, glas_endpunkt=92)
+        assert w["p_motor_genau"] == pytest.approx(24.8, abs=0.01) and w["p_motor"] == 25
+
+    # --- Ausfall ------------------------------------------------------------
+    @pytest.mark.parametrize(("aendern", "grund"), [
+        (lambda h: h.set("sun.sun", "unavailable"), "Sonnenstand fehlt"),
+        (lambda h: h.states.pop("sun.sun"), "Sonnenstand fehlt"),
+        (lambda h: h.set("sun.sun", "above_horizon", elevation=39.0), "Sonnenstand fehlt"),
+        (lambda h: h.set(B["sonneneinfall"], "unavailable"), "Einfallswinkel fehlt"),
+        (lambda h: h.states.pop(B["sonneneinfall"]), "Einfallswinkel fehlt"),
+        (lambda h: h.set("sun.sun", "above_horizon", azimuth=200.0), "Sonnenstand fehlt"),
+        (lambda h: h.set(B["sonneneinfall"], "10", cos_einfall=0.9, azimut=A_F), "Einfallswinkel fehlt"),
+        (lambda h: h.set(B["sonneneinfall"], "10", cos_einfall=0.9, neigung=BETA), "Einfallswinkel fehlt"),
+        (lambda h: h.set(B["sonneneinfall"], "10", neigung=BETA, azimut=A_F), "Einfallswinkel fehlt"),
+        (lambda h: h.states.pop(B["modus_warm_helfer"]), "Helfer ohne Wert"),
+        (lambda h: h.set(B["schwelle_helfer"], "2026-12-17", has_date=True, has_time=False,
+                         timestamp=JETZT.timestamp()), "Helfer ohne Wert"),
+        (lambda h: h.set(B["sonne_helfer"], "unavailable"), "Helfer ohne Wert"),
+        (lambda h: h.set(B["modus_warm_helfer"], "unknown"), "Helfer ohne Wert"),
+        (lambda h: h.set(B["schwelle_helfer"], "unknown"), "Helfer ohne Wert"),
+        (lambda h: h.states.pop(B["schwelle_helfer"]), "Helfer ohne Wert"),
+        (lambda h: h.set(B["schwelle_helfer"], "07:00:00", has_date=False, has_time=True, timestamp=25200),
+         "Helfer ohne Wert"),
+    ])
+    def test_ausfall_kein_ziel_und_kein_fehler(self, schatten, aendern, grund):
+        hass = _zimmer(39, 0, tisch="on", warm="on", aussen="30.0")
+        aendern(hass)
+        w, gesendet = _lauf(schatten, hass)
+        assert w["ziel"] is None and w["p_motor"] is None
+        assert w["grund"] == grund and gesendet == []
+
+    def test_ausfall_helfer_schreibt_nichts(self, schatten):
+        """Auch wenn sich Sonne und Modus ändern müssten."""
+        hass = _zimmer(sonne="off", lx=HELL, aussen="35.0", schwelle=1.0).set(B["sonne_helfer"], "unavailable")
+        assert _lauf(schatten, hass)[1] == []
+
+    def test_ohne_winkel_laeuft_die_verzoegerung_weiter(self, schatten):
+        hass = _zimmer(sonne="off", schwelle=(JETZT - timedelta(minutes=10)).timestamp())
+        hass.set(B["sonneneinfall"], "unavailable")
+        _lauf(schatten, hass)
+        assert hass.states[B["sonne_helfer"]][0] == "on"
+
+    @pytest.mark.parametrize("extra", [{"l_f": 0}, {"b_f": 0}, {"z_k": "x"}, {"s_f": None}, {"y_f": None}])
+    def test_masse_unbrauchbar(self, schatten, extra):
+        """HA prüft Selektorgrenzen bei YAML-Instanzen nicht."""
+        w = _werte(schatten, _zimmer(tisch="on"), **extra)
+        assert w["ziel"] is None and w["grund"] == "Maße des Fensters ungültig"
+
+    @pytest.mark.parametrize("name", ["x_s", "y_s", "z_s", "t_s", "b_s", "x_max", "laibungstiefe"])
+    @pytest.mark.parametrize("wert", ["x", None])
+    def test_optionales_mass_unbrauchbar_zaehlt_als_null(self, schatten, name, wert):
+        zimmer = {"raum": "on", "tisch": "on"}
+        eingaben = {"x_max": 3.0}
+        assert _werte(schatten, _zimmer(**zimmer), **{**eingaben, name: wert})["fleck"] == \
+            _werte(schatten, _zimmer(**zimmer), **{**eingaben, name: 0})["fleck"]
+
+    @pytest.mark.parametrize(("zimmer", "grund"), [
+        ({"sonne": "off", "lx": DUNKEL}, "keine Sonne"), ({"h": -5}, "keine Sonne"),
+        ({"tisch": "on"}, "kalt: Fleck-Regel"),
+        ({"warm": "on", "aussen": "30.0"}, "warm: Fleck- und Hitze-Regel")])
+    def test_grund(self, schatten, zimmer, grund):
+        assert _werte(schatten, _zimmer(**zimmer))["grund"] == grund

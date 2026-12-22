@@ -119,8 +119,14 @@ untere Teil gehört zur Beschattung (siehe unten). Alle Zahlen sind Beispiele.
 ![Skizze: Ausrichtung, Neigung, Einfallswinkel, Helligkeit aus der PV und Maße des Raums](bilder/dachfenster-geometrie.svg)
 
 Liegt eine PV-Anlage in derselben Dachfläche, stehen Ausrichtung und Neigung meist in ihrer
-Planung bzw. in der Prognose-Integration. Achtung: Manche Programme zählen den Azimut anders
-(z. B. 0 = Süd); hier gilt immer der Kompass.
+Planung bzw. in der Prognose-Integration. Hier gilt immer der Kompass. Die Zahlen im Beispiel unten
+durch die eigenen ersetzen:
+
+- **Direkt übernehmen** (gleiche Zählweise, Neigung 0° = waagerecht): die Werte je Panel-Gruppe aus
+  Solar Forecast ML und die Werte aus der Integration Forecast.Solar in Home Assistant.
+- **Azimut umrechnen:** Die Forecast.Solar-API zählt ab Süden (0 = Süd, −90 = Ost, 90 = West), also
+  180 addieren. Solcast zählt ab Norden, aber mit Westen positiv (−90 = Ost, 90 = West), also bei
+  negativen Werten das Minus weglassen und positive von 360 abziehen.
 
 **Beispiel für `configuration.yaml`:**
 

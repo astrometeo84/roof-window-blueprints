@@ -18,6 +18,20 @@ alles in Grad, in der Vorlage mit `pi / 180` ins Bogenmaß. cos θ wird vor `aco
 auf [−1, 1] begrenzt. Eigenheiten (Rundungsrauschen bei 90°, h > 0, Formel dreimal im
 Blueprint, Verhalten ohne Sonnenstand) und Belege: Skill `sonnengeometrie`, Abschnitte 2 und 3.
 
+Belege für die Azimut-Zählweisen in der Anleitung (nachgelesen am 22.12.2026):
+
+- **Solar Forecast ML:** Der Einrichtungsdialog nennt „Azimuth: 0°=North, 90°=East, 180°=South,
+  270°=West“ und „Tilt: 0°=horizontal, 90°=vertical“, zitiert in
+  [Issue #151](https://github.com/Zara-Toorox/Solar-Forecast-ML/issues/151) (Kommentar vom
+  08.07.2026). Der Kommentar nennt den Dialogtext veraltet; dabei geht es um den kWh-Sensor, nicht um
+  die Winkel.
+- **Forecast.Solar in Home Assistant:** `components/forecast_solar/strings.json` („0 = North, 90 =
+  East, 180 = South, 270 = West“, Neigung „0 = Horizontal, 90 = Vertical“); `coordinator.py` rechnet
+  für die API um (`azimuth % 360 - 180`).
+- **Forecast.Solar-API:** <https://doc.forecast.solar/api:estimate> (−90 = Ost, 0 = Süd, 90 = West).
+- **Solcast:** <https://docs.solcast.com.au/docs/section/rooftop-pv-power> (0 = Nord, gegen den
+  Uhrzeigersinn positiv, Ost = −90).
+
 ### Fläche – Helligkeit aus PV (4.2)
 
 ```

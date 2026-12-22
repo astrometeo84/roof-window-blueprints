@@ -1500,7 +1500,21 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
   Bestätigung (die 60 s reichten nur, wenn die Positionsmeldung ankommt); Verstellen während Handpause,
   Pause und Nachtmodus; Morgen-Öffnen; Ausfall von Eingängen; Fahrt-Filter; Laibungstiefe als Eingabe;
   Randfälle der Fleck-Regel; Pflichteingaben; Anfangszustand; Prüfwerte.
+- ~~Live-Test der Beschattung, Rechnung und Ziel (7a, PR #18)~~ erledigt am 22.12.2026 (Nutzer, HA
+  2026.11, mit eigenen Maßen, die nicht im Repo stehen). Bestanden:
+  - Import vom Zweig ohne Fehler; Automation aktiviert, Protokoll ohne Eintrag.
+  - Ein Lauf je Minute. Im Trace zeigt der Schritt „Rechnen“, Reiter „Geänderte Variablen“, `ziel`,
+    `p_motor` und `grund`; ohne Präsenz-Eingaben sind `raum` und `schreibtisch` „unbekannt“.
+  - Über der Schwelle geht „Sonne“ an, „Schwelle gekreuzt um“ steht auf 01.01.1970, 01:00
+    (Zeitstempel 0, „keine Verzögerung läuft“).
+  - Schwelle auf 120 000 lx gestellt: „Schwelle gekreuzt um“ springt auf jetzt; nach der Verzögerung
+    geht „Sonne“ aus, und der Helfer steht wieder auf 1970.
+  - Neustart: Helfer unverändert, Protokoll ohne Fehler, danach wieder ein Lauf je Minute.
+  - `trace: stored_traces: 10` in der Automation hat Vorrang vor den 60 aus dem Blueprint.
+  - Für 7b: Keine andere Automation steuert den Rollladen.
 - Beschattung (4.3), offen:
+  - Live-Test mit Präsenz (Boden- und Tisch-Ziel): entfiel bei 7a, weil es noch keinen Präsenzsensor
+    gibt; nachholen mit dem Arbeitspaket Präsenz.
   - Präsenz „Raum belegt“ und „Schreibtisch belegt“ aus Präsenz- und Leistungssensor: eigenes
     Arbeitspaket. Blockiert Etappe 7 nicht, beide Eingaben sind optional.
   - Im Winter eine ganze Fahrt nachmessen: Dauert sie bei Kälte oder schwachem Akku länger als 120 s,

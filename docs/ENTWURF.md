@@ -1236,6 +1236,14 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
   die Anlage des Nutzers (4.2, ADR-0001, ADR-0002; Belege `ha-experte`: `UnitOfPower`,
   Anzeigeeinheit ändert Zustand und `unit_of_measurement`, kein Rate-Limit bei einzelnen
   Entitäten)
+- ~~Live-Test der Helligkeit aus PV (PR #16)~~ erledigt am 22.12.2026 (Nutzer, HA 2026.11).
+  Bestanden:
+  - Import vom Zweig und Instanz in YAML; Konfiguration gültig, ohne Warnung; Protokoll ohne
+    Einträge.
+  - Sensor mit Einheit `lx`, `device_class: illuminance` und den fünf Attributen aus 4.2.
+  - Gegenrechnung in einer Vorlage (Werkzeuge → Template) ergibt denselben Wert.
+  - Wechsel der Anzeigeeinheit des PV-Sensors zwischen W und kW ändert das Ergebnis nicht
+    (ADR-0002).
 - ~~Prüft `frenck/action-home-assistant` auch Template-Blueprints mit?~~ geklärt: Sie lädt sie,
   macht aber nie rot – Schemafehler werden still verworfen, Ladefehler sind nur Warnungen (6.1,
   Skill `sonnengeometrie` Abschnitt 5).

@@ -334,17 +334,55 @@ Alle Maße in Metern. Die Zeichen stehen im unteren Teil der
 | y_S | von der linken Seitenwand bis zur linken Kante des Schreibtischs |
 | t_S, b_S, z_S | Schreibtisch: Tiefe (in den Raum), Breite (entlang des Kniestocks), Höhe der Platte |
 | x_max | waagerecht vom Kniestock: so weit darf der Sonnenfleck am Boden reichen |
+| d | Laibungstiefe: Abstand des Glases von der Innenfläche der Schräge, rechtwinklig zur Schräge gemessen |
 
-**Rand um den Tisch zugeben.** Das Glas liegt 20–30 cm hinter der Innenfläche, gerechnet wird aber mit
-der Innenfläche. Der Fleck fällt deshalb tiefer in den Raum: bei 40° Neigung und 30 cm Laibung gut
-0,5 m, wenn die Sonne 18° hoch steht, und rund 1,1 m bei 10°. Darum:
+**Laibungstiefe messen.** Das Glas liegt meist 20–30 cm hinter der Innenfläche. Der Fleck fällt
+deshalb tiefer in den Raum: bei 40° Neigung und 30 cm Laibung gut 0,5 m, wenn die Sonne 18° hoch
+steht, und rund 1,1 m bei 10°. Mit d rechnet der Blueprint das ein, auch zur Seite. Ein Rand um den
+Tisch ist dann nicht nötig. Ohne Angabe (0) reicht die Sonne weiter auf den Tisch als berechnet.
 
-- Den Schreibtisch zum Fenster hin verlängern (x_S kleiner, t_S um dasselbe Maß größer) und x_max um
-  denselben Rand kleiner wählen. Mit 0,5 m anfangen und nur dann mehr nehmen, wenn tiefe Wintersonne
-  noch auf den Tisch fällt: Ein größerer Rand schließt den Rollladen auch bei hoher Sonne weiter.
-- Scheint die Sonne schräg herein, verschiebt sich der Fleck auch zur Seite, bei 30° Abweichung von der
-  Fensterrichtung etwa 0,35 m (Sonne 18° hoch) bis 0,65 m (10°). Darum auch links und rechts einen
-  Rand zugeben (y_S kleiner, b_S größer).
+Ohne x_max (0) ist das Boden-Ziel aus, ohne Tiefe oder Breite des Schreibtischs das Tisch-Ziel.
+Die Maße des Fensters (z_K, s_F, l_F, y_F, b_F) sind Pflicht.
+
+### Helfer
+
+Der Blueprint merkt sich seinen Zustand in zehn Helfern, damit er einen Neustart von Home Assistant
+übersteht. Jedes Fenster braucht eigene. Eine Schritt-für-Schritt-Anleitung kommt mit dem Blueprint.
+
+| Helfer | Art | Einstellung |
+|---|---|---|
+| Letzter Befehl: Position | Nummer | Minimum **−1**, Maximum 100, Schrittweite 1 |
+| Letzter Befehl: Zeitpunkt | Datum und/oder Uhrzeit | Datum und Uhrzeit |
+| Ausgangsposition | Nummer | Minimum 0, Maximum **101**, Schrittweite **0,1** |
+| Handpause seit | Datum und/oder Uhrzeit | Datum und Uhrzeit |
+| Morgen-Öffnen zuletzt erfolgt | Datum und/oder Uhrzeit | Datum und Uhrzeit |
+| Morgen-Öffnen zuletzt verpasst | Datum und/oder Uhrzeit | Datum und Uhrzeit |
+| Nachtmodus zuletzt erledigt | Datum und/oder Uhrzeit | Datum und Uhrzeit |
+| Modus warm | Schalter | – |
+| Sonne | Schalter | – |
+| Schwelle gekreuzt um | Datum und/oder Uhrzeit | Datum und Uhrzeit |
+
+Home Assistant prüft diese Einstellungen nicht. Mit einem anderen Minimum oder ohne Datum arbeitet
+der Blueprint falsch.
+
+**„Ausgangsposition“ nicht von Hand ändern.** In der Nachkommastelle zählt der Blueprint Befehle, die
+der Rollladen nicht ausgeführt hat (45,2 = 45 %, zwei Fehlversuche). Ein geänderter Wert kann die
+Automatik anhalten oder den Schutz vor endlosen Versuchen aushebeln, und sie verwechselt dann
+Handbedienung und verlorene Befehle. Zum Neustarten nach einer Störung stattdessen „Automatik
+Dachfenster“ aus- und wieder einschalten.
+
+### Gut zu wissen
+
+- **Handbedienung:** Nach einer Verstellung von Hand ruht die Beschattung. Stellst du den Rollladen
+  auf die letzte Position der Automatik zurück oder schaltest du „Automatik Dachfenster“ aus und
+  wieder ein, übernimmt sie sofort wieder.
+- **Rollladen reagiert nicht:** Nach drei Befehlen ohne Wirkung hört die Automatik auf und schickt eine
+  Meldung aufs Handy. Sie versucht es wieder, sobald der Rollladen eine neue Position meldet, sonst ab
+  der nächsten Öffnungszeit. Früher geht es, wenn du „Automatik Dachfenster“ aus- und wieder
+  einschaltest.
+- **Nachts:** Der Nachtmodus schließt einmal. Öffnest du danach von Hand, bleibt der Rollladen offen.
+- **Fensterkontakt ohne Wert** (z. B. leere Batterie): Der Rollladen fährt dann nicht, auch nachts
+  nicht.
 
 ### Ablauf
 

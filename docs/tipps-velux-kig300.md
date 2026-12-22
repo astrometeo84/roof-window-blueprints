@@ -78,6 +78,8 @@ Wichtig für Blueprints, die Handbedienung an einer Positionsabweichung erkennen
 - Bedienung mit der Fernbedienung kommt in HA an.
 - **Während der Fahrt** zeigt HA keine Zwischenstände, sondern meldet die
   **Endposition**, etwa wenn der Rollladen stehen bleibt.
+- Den Zustand `opening` bzw. `closing` zeigt HA sofort, wenn die Fahrt **aus HA** gestartet wurde.
+  Bei der **Fernbedienung** bleibt es bis zum Ende beim alten Zustand (getestet am 22.12.2026).
 - Messung ohne Internet (Zeit ab Tastendruck bis zur Meldung in HA):
 
   | Fahrt | Zeit bis Meldung in HA |
@@ -91,8 +93,10 @@ Wichtig für Blueprints, die Handbedienung an einer Positionsabweichung erkennen
 
 Für Blueprints heißt das: Eine Handbedienung ist erst nach dem Ende der Fahrt
 sicher erkennbar. Wer Handbedienung erkennen will, sollte die Prüfung nicht
-unmittelbar nach einem eigenen Fahrbefehl machen, sondern die Fahrzeit
-abwarten.
+unmittelbar nach einem eigenen Fahrbefehl machen, sondern warten, bis die
+befohlene Position gemeldet ist. Als Höchstdauer nimmt die Beschattung 120 s:
+Geht die Meldung verloren, holt HA die Position erst mit der Abfrage im
+Minutentakt nach.
 
 ### Template zum Messen
 

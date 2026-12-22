@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-STAND = "05.12.2026"
+STAND = "22.12.2026"
 WURZEL = Path(__file__).resolve().parent.parent
 ZIEL = WURZEL / "docs" / "bilder" / "flow-beschattung.svg"
 
@@ -305,9 +305,9 @@ def zeichnen() -> str:
                    ein=["Sonne", "T_innen", "T_außen"], aus=["warm", "kalt"], symbol="if", rechts=True,
                    status=[("gruen", "Werte einstellbar")])
     raum = Knoten(g3x + 15, modus.unten + 48, "Raum belegt", symbol="P", farbe="#FFE38A",
-                  aus=[""], status=[("orange", "Präsenzsensor")])
+                  aus=[""], status=[("orange", "Präsenzsensor, optional")])
     tisch = Knoten(g3x + 15, raum.y + 56, "Schreibtisch belegt", symbol="P", farbe="#FFE38A",
-                   aus=[""], status=[("orange", "Leistungssensor")])
+                   aus=[""], status=[("orange", "Leistungssensor, optional")])
     schalter_fleck = Knoten(g3x + 15, tisch.unten + 48, "Fleck-Regel", symbol="S", farbe="#A9D4F5",
                             aus=[""], status=[("gruen", "Schalter am Dashboard")])
     breite3 = max(modus.b, tisch.b) + 15 + 24
@@ -319,12 +319,12 @@ def zeichnen() -> str:
                     "p_Hitze = 100 −", "  (100 − p_unten) · k", "p_unten: p_min, leer 0 %"],
                    ein=["warm"], aus=["p_Hitze"], symbol="ƒ", rechts=True, farbe="#6FC26B",
                    status=[("gruen", "θ_auf 60°, θ_zu 20° einstellbar"),
-                           ("gruen", "p_unten aus „Raum belegt“: leer bis ganz zu")])
+                           ("gruen", "p_unten: 0 % nur, wenn der Raum leer ist")])
     fleck = Knoten(g4x + 15, 420, "Fleck-Regel",
                    ["nur bei Präsenz und", "Schalter an:", "Boden: Fleck bis x_max,", "  Grenze p_min",
                     "Tisch: kein Strahl, bis 0 %", "p_Fleck = Minimum"],
                    ein=["Modus", "Raum", "Tisch", "Schalter"], aus=["p_Fleck"], symbol="ƒ", rechts=True,
-                   farbe="#6FC26B", status=[("gruen", "Tischmaße und x_max einstellbar")])
+                   farbe="#6FC26B", status=[("gruen", "Maße einstellbar, mit Laibungstiefe d")])
     breite4 = max(hitze.b, fleck.b) + 15 + 24
 
     # ---------------- Spalte 5: Ziel ----------------
@@ -360,12 +360,12 @@ def zeichnen() -> str:
                         ein=["Zustand", "p_Ziel"], aus=["ja", "nein"], symbol="if", rechts=True)
     kontakt = Knoten(verfuegbar.x + 60, zeile_e, "Fensterkontakt", symbol="FK", symbolgroesse=9.5, farbe="#A9D4F5",
                      aus=[""], status=[("ring", "derselbe Kontakt wie in 4.4")])
-    fenster = Knoten(verfuegbar.rechte_kante + 70, ya1, "Fenster offen?", ["offen: nicht fahren"],
+    fenster = Knoten(verfuegbar.rechte_kante + 70, ya1, "Fenster offen?", ["offen, unbekannt:", "nicht fahren"],
                      ein=["Fenster", "p_Ziel"], aus=["zu", "offen"], symbol="if", rechts=True)
     nacht_e = Knoten(fenster.rechte_kante + 30, zeile_e, "Nachtmodus", symbol="N", farbe="#A9D4F5", aus=[""])
     zeit_e = Knoten(fenster.rechte_kante + 30, zeile_e + 54, "Öffnungszeit", symbol="t", farbe="#A9D4F5", aus=[""])
     tagnacht = Knoten(max(nacht_e.rechte_kante, zeit_e.rechte_kante) + 55, ya1, "Tag oder Nacht?",
-                      ["Nachtmodus an: zu (0 %)", "öffnen nur nach dem", "Morgen-Öffnen und vor",
+                      ["Nachtmodus an: einmal zu", "öffnen nur nach dem", "Morgen-Öffnen und vor",
                        "Sonnenuntergang"],
                       ein=["Nacht", "Zeit", "p_Ziel"], aus=["Tag", "Nacht", "bleibt"], symbol="if", rechts=True,
                       status=[("blau", "Morgen-Öffnen zur Öffnungszeit, wie CA v2")])
@@ -379,7 +379,7 @@ def zeichnen() -> str:
                                  ("gruen", "nach Öffnungszeit über 5 % offen: gilt als erfolgt"),
                                  ("gruen", "aktuelle Position ist der neue Bezug")])
     stopp_aus = Knoten(verfuegbar.rechte_kante + 60, ya1 + 110, "keine Fahrt", symbol="×", farbe="#DDDDDD", ein=[""],
-                       status=[("gruen", "nach der Rückkehr 60 s warten,"),
+                       status=[("gruen", "nach der Rückkehr 120 s warten,"),
                                ("gruen", "dann Hand prüfen und nachholen")])
     stopp_fenster = Knoten(fenster.rechte_kante + 60, ya1 + 142, "keine Fahrt", symbol="×", farbe="#DDDDDD",
                            ein=[""], status=[("gruen", "nach dem Schließen nachholen")])
@@ -396,18 +396,20 @@ def zeichnen() -> str:
                  status=[("ring", "HomeKit-Controller")])
     rein2 = Knoten(34, 0, "→ Tag", symbol="→", farbe="#BFE6B9", aus=[""])
     befehl = Knoten(34, 0, "Letzter Befehl", symbol="p", farbe="#A9D4F5", aus=[""])
-    hand = Knoten(34 + max(ist.b, befehl.b, rein2.b) + 70, ya2, "Handbedienung?", ["Abweichung vom letzten", "Befehl ≥ 5 %, geprüft", "im Stillstand und erst", "60 s nach dem Befehl"],
+    hand = Knoten(34 + max(ist.b, befehl.b, rein2.b) + 70, ya2, "Handbedienung?", ["Abweichung vom letzten", "Befehl ≥ 5 %, geprüft ab", "Bestätigung, spätestens", "120 s nach dem Befehl"],
                   ein=["p_ist", "Befehl", "p_Ziel"], aus=["nein", "ja"], symbol="if", rechts=True,
-                  status=[("gruen", "unter 5 %: Toleranz"), ("ring", "anders als CA v2: kein Nachführen")])
+                  status=[("gruen", "unter 5 %: Toleranz"), ("ring", "anders als CA v2: kein Nachführen"),
+                          ("gruen", "noch an der Ausgangsposition:"), ("gruen", "nicht ausgeführt, neu nach 5 min,"), ("gruen", "nach 3 Versuchen Stopp und Meldung")])
     befehl.y = hand.ein_punkt(1)[1] - 15
     rein2.y = hand.ein_punkt(2)[1] + 18
     filter_ = Knoten(hand.rechte_kante + 70, ya2, "Fahrt-Filter",
-                     ["Änderung ≥ 10 %", "Abstand ≥ 20 min", "Schließen für Tisch: 5 min", "100 % und 0 % immer"],
+                     ["Änderung ≥ 20 %", "Abstand ≥ 20 min", "Tisch zu: 10 %, 5 min", "0 / 100 %: nur Abstand"],
                      ein=["p_Ziel"], aus=["fahren"], symbol="ƒ", rechts=True, farbe="#6FC26B",
                      status=[("gruen", "Werte einstellbar")])
     _, filter_y = filter_.aus_punkt(0)
     fahren = Knoten(filter_.rechte_kante + 80, filter_y - 15, "cover.set_cover_position", symbol="▶",
-                    farbe="#63A9E3", ein=[""], status=[("ring", "Solar-Rollladen SSL SK08")])
+                    farbe="#63A9E3", ein=[""], status=[("ring", "Solar-Rollladen SSL SK08"),
+                                                    ("gruen", "schon am Ziel: nichts senden")])
     rein_zu = Knoten(fahren.x - 200, ya2 + 140, "→ zu (0 %)", symbol="→", farbe="#BFE6B9", aus=[""])
     stopp_hand = Knoten(hand.rechte_kante + 20, ya2 + 140, "Automatik pausiert", symbol="×", farbe="#DDDDDD",
                         ein=[""], status=[("gruen", "5–20 %: bis Raum 30 min leer, höchstens 2 h"),
@@ -420,16 +422,16 @@ def zeichnen() -> str:
         (None, "Sonne: ab 40 000 lx · ein 10 min · aus 30 min", False),
         (None, "Modus: ΔT 5 / 3 K · T_außen 28 / 27 °C · T_innen 23 / 22 °C · mind. 30 min", False),
         (None, "Hitze: θ_auf 60° · θ_zu 20° · p_min 20 % · Raum leer: bis 0 %", False),
-        (None, "Fleck: x_max · Schreibtisch x_S, y_S, t_S, b_S, z_S", False),
-        (None, "Fenster: z_K, s_F, y_F, l_F, b_F · Aufsetzpunkt und Glas-Endpunkt", False),
-        (None, "Fahrten: Änderung 10 % · Abstand 20 min, Tisch 5 min · 100 % und 0 % immer", False),
-        (None, "Hand: Wartezeit nach Befehl 60 s · Toleranz 5 %", False),
+        (None, "Fleck: x_max · Schreibtisch x_S, y_S, t_S, b_S, z_S (0 = aus)", False),
+        (None, "Fenster: z_K, s_F, y_F, l_F, b_F, d · Aufsetzpunkt und Glas-Endpunkt", False),
+        (None, "Fahrten: Änderung 20 % · Abstand 20 min · Tisch schließen 10 % und 5 min", False),
+        (None, "Hand: Wartezeit nach Befehl höchstens 120 s · Toleranz 5 %", False),
         (None, "Handpause, bis Raum 30 min leer: 5–20 % höchstens 2 h, über 20 % bis Öffnungszeit", False),
         (None, "Hausweit wie Cover Automation v2", True),
         ("blau", "Pause: Helfer (input_boolean), an = pausiert, auch der Hitzeschutz", False),
         ("blau", "Ende der Pause: Nachtmodus nachholen, Beschattung neu bewerten,", False),
         ("blau", "verpasstes Morgen-Öffnen wird nicht nachgeholt", False),
-        ("blau", "Nachtmodus: Helfer (input_boolean), an = zu (0 %)", False),
+        ("blau", "Nachtmodus: Helfer (input_boolean), an = einmal zu (0 %)", False),
         ("blau", "Öffnungszeit: Helfer (input_datetime, nur Uhrzeit), Morgen-Öffnen", False),
     ]
     x_info = fahren.rechte_kante + 40

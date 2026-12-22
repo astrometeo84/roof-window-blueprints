@@ -1,0 +1,776 @@
+# Version: 0.0.0 # x-release-please-version
+#
+# Die Zeile darüber pflegt release-please automatisch. Die Markierung
+# "x-release-please-version" nicht entfernen; scripts/check_version.py
+# prüft beim Release, dass sie zum Tag passt.
+#
+# Verbindlich ist docs/ENTWURF.md Abschnitt 4.3 (dazu ADR-0003 und ADR-0004).
+# Die Tests in tests/test_vorlagen.py rendern die Vorlagen unten direkt aus
+# dieser Datei; was hier als Kommentar begründet ist, bitte nicht „aufräumen“.
+#
+# Stand PR 7a: Rechnung und Ziel. Gefahren wird noch nicht.
+blueprint:
+  name: Dachfenster – Beschattung
+  description: >-
+    Berechnet, wie weit der Rollladen am Dachfenster offen sein soll: Die
+    **Fleck-Regel** hält die Sonne vom Schreibtisch fern und begrenzt den
+    Sonnenfleck am Boden, die **Hitze-Regel** schützt bei Wärme.
+
+
+    **Im Aufbau: Dieser Stand fährt den Rollladen noch nicht.** Er rechnet jede
+    Minute und zeigt das Ergebnis im Trace unter „Geänderte Variablen“
+    (`p_fleck`, `p_hitze`, `ziel`, `p_motor`, `grund`). Weitere
+    Pflichteingaben kommen dazu.
+
+
+    Braucht die Sensoren aus „Fläche – Sonneneinfall“ und „Fläche – Helligkeit
+    aus PV“ für die Dachfläche mit dem Fenster und je Fenster eigene Helfer.
+    Positionen wie in Home Assistant: 0 = zu, 100 = offen. Maße und Helfer:
+    docs/anleitung.md.
+  domain: automation
+  author: astrometeo84
+  # Eigene Zeile, weil zu lang für yamllint (allow-non-breakable-words).
+  source_url: >-
+    https://github.com/astrometeo84/roof-window-blueprints/blob/main/blueprints/automation/dachfenster/beschattung.yaml
+  homeassistant:
+    # clamp gibt es seit 2025.4 (Skill sonnengeometrie, Abschnitt 2).
+    min_version: 2025.4.0
+  # Die Namen der Abschnitte stehen nicht in den Einrichtungen. Die Namen der
+  # Eingaben sind festgelegt (docs/ENTWURF.md 4.3); umbenennen = feat!:.
+  input:
+    sensoren:
+      name: Sensoren
+      icon: mdi:sun-thermometer
+      input:
+        sonneneinfall:
+          name: Sonneneinfall
+          description: >-
+            Sensor aus dem Blueprint „Fläche – Sonneneinfall“ für die
+            Dachfläche mit dem Fenster. Neigung und Ausrichtung kommen aus
+            seinen Attributen.
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+        helligkeit:
+          name: Helligkeit
+          description: Sensor aus dem Blueprint „Fläche – Helligkeit aus PV“ für dieselbe Fläche.
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: illuminance
+        temperatur_innen:
+          name: Raumtemperatur
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: temperature
+        temperatur_aussen:
+          name: Außentemperatur
+          description: Sensor im Schatten. In der Sonne misst er zu hoch, und der Modus „warm“ kommt zu früh.
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: temperature
+        # Mehrfachauswahl mit Startwert []: Ein geleertes Einzelfeld kann als ""
+        # gespeichert werden, und damit verwirft HA den State-Trigger.
+        raum_belegt:
+          name: Raum belegt (optional)
+          description: >-
+            Präsenz im Raum. Einer an = belegt, alle aus = leer. Leer gelassen
+            oder ohne Wert = unbekannt: kein Boden-Ziel, die Hitze-Regel
+            schließt nur bis zur Mindestposition.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+        schreibtisch_belegt:
+          name: Schreibtisch belegt (optional)
+          description: Wie oben, für den Schreibtisch. Leer gelassen oder ohne Wert = kein Tisch-Ziel.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+    helfer:
+      name: Schalter und Helfer
+      icon: mdi:toggle-switch-outline
+      input:
+        fleck_regel:
+          name: Schalter „Fleck-Regel“
+          description: Aus = Schreibtisch und Boden werden nicht beachtet.
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+        modus_warm_helfer:
+          name: Helfer „Modus warm“
+          description: Interner Zustand, je Fenster ein eigener. Den schaltet die Automation.
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+        sonne_helfer:
+          name: Helfer „Sonne“
+          description: Interner Zustand, je Fenster ein eigener. Den schaltet die Automation.
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+        schwelle_helfer:
+          name: Helfer „Schwelle gekreuzt um“
+          description: input_datetime mit Datum UND Uhrzeit, je Fenster ein eigener.
+          selector:
+            entity:
+              filter:
+                - domain: input_datetime
+    fenster:
+      name: Maße des Fensters
+      icon: mdi:window-closed-variant
+      description: Was wo gemessen wird, zeigt die Skizze in docs/anleitung.md.
+      input:
+        z_k:
+          name: Höhe des Kniestocks (z_K)
+          selector:
+            number:
+              min: 0
+              max: 5
+              step: 0.01
+              unit_of_measurement: m
+              mode: box
+        s_f:
+          name: Glas-Unterkante (s_F)
+          description: Entlang der Schräge, ab der Oberkante des Kniestocks.
+          selector:
+            number:
+              min: 0
+              max: 10
+              step: 0.01
+              unit_of_measurement: m
+              mode: box
+        l_f:
+          name: Länge des Glases (l_F)
+          description: Entlang der Schräge.
+          selector:
+            number:
+              min: 0.1
+              max: 5
+              step: 0.01
+              unit_of_measurement: m
+              mode: box
+        y_f:
+          name: Linke Glaskante (y_F)
+          description: Ab der linken Seitenwand, Blick zum Fenster.
+          selector:
+            number:
+              min: 0
+              max: 20
+              step: 0.01
+              unit_of_measurement: m
+              mode: box
+        b_f:
+          name: Breite des Glases (b_F)
+          selector:
+            number:
+              min: 0.1
+              max: 5
+              step: 0.01
+              unit_of_measurement: m
+              mode: box
+    glas:
+      name: Laibung und Glas-Kalibrierung
+      icon: mdi:tune-vertical
+      collapsed: true
+      input:
+        laibungstiefe:
+          name: Laibungstiefe (d)
+          description: Abstand des Glases von der Innenfläche der Schräge, senkrecht zur Schräge.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 1
+              step: 0.01
+              unit_of_measurement: m
+              mode: box
+        aufsetzpunkt:
+          name: Aufsetzpunkt
+          description: Motorposition, bei der der Rollladen die Unterkante des Glases erreicht.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+              mode: box
+        glas_endpunkt:
+          name: Glas-Endpunkt
+          description: Motorposition, bei der das Glas gerade ganz frei ist.
+          default: 100
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+              mode: box
+    fleck:
+      name: Fleck-Regel – Schreibtisch und Boden
+      icon: mdi:desk
+      collapsed: true
+      input:
+        x_max:
+          name: Fleck am Boden höchstens bis (x_max)
+          description: Waagerecht ab dem Kniestock. 0 = Boden-Ziel aus.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 20
+              step: 0.01
+              unit_of_measurement: m
+              mode: box
+        x_s:
+          name: Schreibtisch, nähere Kante (x_S)
+          description: Waagerecht ab dem Kniestock.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 20
+              step: 0.01
+              unit_of_measurement: m
+              mode: box
+        y_s:
+          name: Schreibtisch, linke Kante (y_S)
+          description: Ab der linken Seitenwand, Blick zum Fenster.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 20
+              step: 0.01
+              unit_of_measurement: m
+              mode: box
+        t_s:
+          name: Schreibtisch, Tiefe (t_S)
+          description: In den Raum. 0 = Tisch-Ziel aus.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 10
+              step: 0.01
+              unit_of_measurement: m
+              mode: box
+        b_s:
+          name: Schreibtisch, Breite (b_S)
+          description: Entlang des Kniestocks. 0 = Tisch-Ziel aus.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 10
+              step: 0.01
+              unit_of_measurement: m
+              mode: box
+        z_s:
+          name: Schreibtisch, Höhe der Platte (z_S)
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 2
+              step: 0.01
+              unit_of_measurement: m
+              mode: box
+    sonne:
+      name: Sonne
+      icon: mdi:weather-sunny
+      collapsed: true
+      input:
+        helligkeit_schwelle:
+          name: Sonne ab
+          default: 40000
+          selector:
+            number:
+              min: 0
+              max: 120000
+              step: 1000
+              unit_of_measurement: lx
+              mode: box
+        sonne_ein_minuten:
+          name: Verzögerung ein
+          description: So lange muss es hell sein, bis „Sonne“ gilt.
+          default: 10
+          selector:
+            number:
+              min: 0
+              max: 120
+              step: 1
+              unit_of_measurement: min
+              mode: box
+        sonne_aus_minuten:
+          name: Verzögerung aus
+          description: So lange muss es dunkler sein, bis „Sonne“ nicht mehr gilt.
+          default: 30
+          selector:
+            number:
+              min: 0
+              max: 240
+              step: 1
+              unit_of_measurement: min
+              mode: box
+    modus:
+      name: Modus kalt / warm
+      icon: mdi:thermometer
+      collapsed: true
+      input:
+        delta_t_warm:
+          name: Warm, wenn außen wärmer als innen um mehr als
+          default: 5
+          selector:
+            number:
+              min: -10
+              max: 30
+              step: 0.5
+              unit_of_measurement: K
+              mode: box
+        aussen_warm:
+          name: Oder warm, wenn außen über
+          description: Nur zusammen mit der nächsten Grenze.
+          default: 28
+          selector:
+            number:
+              min: 0
+              max: 50
+              step: 0.5
+              unit_of_measurement: °C
+              mode: box
+        innen_warm:
+          name: … und innen über
+          default: 23
+          selector:
+            number:
+              min: 0
+              max: 50
+              step: 0.5
+              unit_of_measurement: °C
+              mode: box
+        delta_t_kalt:
+          name: Zurück zu kalt, wenn der Unterschied kleiner ist als
+          description: Nur zusammen mit einer der beiden nächsten Grenzen.
+          default: 3
+          selector:
+            number:
+              min: -10
+              max: 30
+              step: 0.5
+              unit_of_measurement: K
+              mode: box
+        aussen_kalt:
+          name: … und außen unter
+          default: 27
+          selector:
+            number:
+              min: 0
+              max: 50
+              step: 0.5
+              unit_of_measurement: °C
+              mode: box
+        innen_kalt:
+          name: … oder innen unter
+          default: 22
+          selector:
+            number:
+              min: 0
+              max: 50
+              step: 0.5
+              unit_of_measurement: °C
+              mode: box
+        modus_minuten:
+          name: Jeder Modus gilt mindestens
+          default: 30
+          selector:
+            number:
+              min: 0
+              max: 240
+              step: 1
+              unit_of_measurement: min
+              mode: box
+    hitze:
+      name: Hitze-Regel
+      icon: mdi:fire
+      collapsed: true
+      input:
+        winkel_auf:
+          name: Beginnt zu schließen ab (θ_auf)
+          description: Einfallswinkel; 90° = streifend, 0° = senkrecht aufs Glas.
+          default: 60
+          selector:
+            number:
+              min: 0
+              max: 90
+              step: 1
+              unit_of_measurement: °
+              mode: box
+        winkel_zu:
+          name: Ganz unten ab (θ_zu)
+          description: Muss kleiner sein als der Winkel darüber.
+          default: 20
+          selector:
+            number:
+              min: 0
+              max: 90
+              step: 1
+              unit_of_measurement: °
+              mode: box
+        mindestposition:
+          name: Mindestposition (p_min)
+          description: >-
+            Weiter schließen Boden-Ziel und Hitze-Regel nicht. Ausnahmen: Ist der
+            Raum leer, schließt die Hitze-Regel ganz; das Tisch-Ziel darf immer
+            bis 0 %.
+          default: 20
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+              mode: box
+
+mode: queued
+max: 10
+max_exceeded: silent
+
+# Der Minutentakt verdrängt die 5 Traces, die HA sonst behält, in 5 min. Wer
+# mehr oder weniger will, setzt trace: in seiner Automation (hat Vorrang).
+trace:
+  stored_traces: 60
+
+# Oben nur !input: Oberste variables: und conditions: wertet HA aus, bevor ein
+# Lauf in der Schlange wartet. Zustände liest deshalb erst actions:.
+variables:
+  sonneneinfall: !input sonneneinfall
+  helligkeit: !input helligkeit
+  temperatur_innen: !input temperatur_innen
+  temperatur_aussen: !input temperatur_aussen
+  raum_belegt: !input raum_belegt
+  schreibtisch_belegt: !input schreibtisch_belegt
+  fleck_regel: !input fleck_regel
+  modus_warm_helfer: !input modus_warm_helfer
+  sonne_helfer: !input sonne_helfer
+  schwelle_helfer: !input schwelle_helfer
+  z_k: !input z_k
+  s_f: !input s_f
+  l_f: !input l_f
+  y_f: !input y_f
+  b_f: !input b_f
+  laibungstiefe: !input laibungstiefe
+  aufsetzpunkt: !input aufsetzpunkt
+  glas_endpunkt: !input glas_endpunkt
+  x_max: !input x_max
+  x_s: !input x_s
+  y_s: !input y_s
+  t_s: !input t_s
+  b_s: !input b_s
+  z_s: !input z_s
+  helligkeit_schwelle: !input helligkeit_schwelle
+  sonne_ein_minuten: !input sonne_ein_minuten
+  sonne_aus_minuten: !input sonne_aus_minuten
+  delta_t_warm: !input delta_t_warm
+  delta_t_kalt: !input delta_t_kalt
+  aussen_warm: !input aussen_warm
+  aussen_kalt: !input aussen_kalt
+  innen_warm: !input innen_warm
+  innen_kalt: !input innen_kalt
+  modus_minuten: !input modus_minuten
+  winkel_auf: !input winkel_auf
+  winkel_zu: !input winkel_zu
+  mindestposition: !input mindestposition
+
+# Helligkeit, Einfallswinkel, Sonnenstand und Temperaturen lösen absichtlich
+# nicht aus: Die PV-Leistung ändert sich alle paar Sekunden, und jede Änderung
+# wäre ein Lauf mit Trace und Logbucheintrag. Für sie genügt der Minutentakt.
+triggers:
+  - trigger: time_pattern
+    id: minute
+    minutes: "/1"
+  - trigger: homeassistant
+    id: start
+    event: start
+  - trigger: event
+    id: neu_geladen
+    event_type: automation_reloaded
+  # to: null = jede Zustandsänderung, aber keine reinen Attributänderungen
+  # (Präsenzsensoren senden oft Attribute wie die Empfangsstärke).
+  - trigger: state
+    id: raum
+    entity_id: !input raum_belegt
+    to: null
+  - trigger: state
+    id: schreibtisch
+    entity_id: !input schreibtisch_belegt
+    to: null
+  - trigger: state
+    id: fleck_regel
+    entity_id: !input fleck_regel
+    to: null
+
+actions:
+  # Alles rechnen, der Reihe nach; spätere Variablen sehen die früheren.
+  - alias: Rechnen
+    variables:
+      # Ganze Sekunden, abgeschnitten: Der Minutentakt kommt mal einige
+      # Millisekunden früher, mal später. Sonst wären 10 min mal 599,9 s, und
+      # geschaltet würde erst eine Minute später.
+      jetzt: "{{ now().timestamp() | int }}"
+      # Ein input_datetime ohne Datum zählt wie „ohne Wert“: Sein timestamp
+      # sind Sekunden seit Mitternacht, jede Verzögerung wäre längst um.
+      helfer_ok: >-
+        {{ has_value(modus_warm_helfer) and has_value(sonne_helfer)
+           and has_value(schwelle_helfer)
+           and state_attr(schwelle_helfer, 'has_date') is true
+           and state_attr(schwelle_helfer, 'has_time') is true
+           and is_number(state_attr(schwelle_helfer, 'timestamp')) }}
+      sonnenstand_ok: >-
+        {{ is_number(state_attr('sun.sun', 'elevation'))
+           and is_number(state_attr('sun.sun', 'azimuth')) }}
+      winkel_ok: >-
+        {{ is_number(state_attr(sonneneinfall, 'cos_einfall'))
+           and is_number(state_attr(sonneneinfall, 'neigung'))
+           and is_number(state_attr(sonneneinfall, 'azimut')) }}
+      # HA prüft Selektorgrenzen bei YAML-Instanzen nicht.
+      masse_ok: >-
+        {{ is_number(z_k) and is_number(s_f) and is_number(y_f)
+           and is_number(l_f) and is_number(b_f)
+           and l_f | float(0) > 0 and b_f | float(0) > 0 }}
+      rechenbar: "{{ sonnenstand_ok and winkel_ok and masse_ok }}"
+
+      # belegt | leer | unbekannt. Einer an = belegt; leer nur, wenn alle aus
+      # sind. Zweimal dieselbe Vorlage, ein Test prüft beide gleich.
+      raum: >-
+        {%- set ids = ([raum_belegt] if raum_belegt is string
+              else raum_belegt or []) | select | list %}
+        {%- set z = namespace(an=0, aus=0) %}
+        {%- for id in ids %}
+          {%- set z.an = z.an + (1 if is_state(id, 'on') else 0) %}
+          {%- set z.aus = z.aus + (1 if is_state(id, 'off') else 0) %}
+        {%- endfor %}
+        {{ 'belegt' if z.an > 0
+           else ('leer' if ids | count > 0 and z.aus == ids | count
+           else 'unbekannt') }}
+      schreibtisch: >-
+        {%- set ids = ([schreibtisch_belegt] if schreibtisch_belegt is string
+              else schreibtisch_belegt or []) | select | list %}
+        {%- set z = namespace(an=0, aus=0) %}
+        {%- for id in ids %}
+          {%- set z.an = z.an + (1 if is_state(id, 'on') else 0) %}
+          {%- set z.aus = z.aus + (1 if is_state(id, 'off') else 0) %}
+        {%- endfor %}
+        {{ 'belegt' if z.an > 0
+           else ('leer' if ids | count > 0 and z.aus == ids | count
+           else 'unbekannt') }}
+
+      # 1. Sonne auf dem Glas? Verzögert wird nur die Helligkeit. gekreuzt =
+      # seit wann sie vom Stand „Sonne“ abweicht, 0 = keine Abweichung.
+      # Achtung: 0 ist in Jinja falsch, deshalb mit > 0 vergleichen.
+      hell: >-
+        {{ is_number(states(helligkeit))
+           and states(helligkeit) | float(0) >= helligkeit_schwelle | float }}
+      sonne_bisher: "{{ is_state(sonne_helfer, 'on') }}"
+      gekreuzt_bisher: "{{ state_attr(schwelle_helfer, 'timestamp') | float(0) }}"
+      gekreuzt_seit: >-
+        {{ gekreuzt_bisher if 0 < gekreuzt_bisher <= jetzt else jetzt }}
+      sonne: >-
+        {%- set minuten = sonne_ein_minuten if hell else sonne_aus_minuten %}
+        {{ hell if jetzt - gekreuzt_seit >= minuten | float * 60
+           else sonne_bisher }}
+      gekreuzt: "{{ 0 if hell == sonne else gekreuzt_seit }}"
+
+      # 2. Modus. ΔT auf zwei Stellen: 20,1 − 15,1 ergibt in Gleitkomma etwas
+      # mehr als 5. last_changed beginnt nach einem Neustart neu, die
+      # Mindestzeit also auch (so gewollt, ENTWURF 4.3).
+      warm_bisher: "{{ is_state(modus_warm_helfer, 'on') }}"
+      warm: >-
+        {%- set a = states(temperatur_aussen) %}
+        {%- set i = states(temperatur_innen) %}
+        {%- set h = states[modus_warm_helfer] %}
+        {%- if h is none or not is_number(a) or not is_number(i)
+               or jetzt - (as_timestamp(h.last_changed) | int)
+                  < modus_minuten | float * 60 %}
+          {{ warm_bisher }}
+        {%- else %}
+          {%- set a = a | float %}
+          {%- set i = i | float %}
+          {%- set dt = (a - i) | round(2) %}
+          {%- if warm_bisher %}
+            {{ not (dt < delta_t_kalt | float
+                    and (a < aussen_kalt | float or i < innen_kalt | float)) }}
+          {%- else %}
+            {{ dt > delta_t_warm | float
+               or (a > aussen_warm | float and i > innen_warm | float) }}
+          {%- endif %}
+        {%- endif %}
+
+      # cos_einfall ist auf vier Stellen gerundet, der Vergleich mit 0 also
+      # derselbe wie bei sonne_trifft_flaeche in 4.1.
+      strahl: >-
+        {{ rechenbar and state_attr('sun.sun', 'elevation') | float > 0
+           and state_attr(sonneneinfall, 'cos_einfall') | float > 0 }}
+
+      # 3. Fleck-Regel. Alles ist linear in s (entlang der Schräge). Jede
+      # Bedingung „Strahl trifft das Ziel“ hat deshalb die Form a · s + c > 0
+      # und schneidet vom Glas unten (von) oder oben (bis) etwas ab. Bleibt ein
+      # Stück übrig, ist sein unteres Ende s_Treffer. Bedingungen:
+      #   z über dem Ziel (sonst rechnet die Formel rückwärts),
+      #   x_T hinter der näheren Kante; beim Tisch vor der hinteren Kante,
+      #   beim Tisch: rechter Rand des Flecks rechts der linken Tischkante
+      #   und linker Rand links der rechten Tischkante.
+      # Der Boden hat keine Breite und keine Tiefe (ENTWURF 4.3).
+      fleck: >-
+        {%- set erg = namespace(boden=100, tisch=100) %}
+        {%- if strahl and is_state(fleck_regel, 'on') %}
+          {%- set r = pi / 180 %}
+          {%- set b = state_attr(sonneneinfall, 'neigung') | float * r %}
+          {%- set h = state_attr('sun.sun', 'elevation') | float * r %}
+          {%- set delta = (state_attr('sun.sun', 'azimuth') | float
+                - state_attr(sonneneinfall, 'azimut') | float) * r %}
+          {%- set cot = cos(h) / sin(h) %}
+          {%- set vor = cos(delta) * cot %}
+          {%- set quer = sin(delta) * cot %}
+          {%- set d = laibungstiefe | float(0) %}
+          {%- set unten = s_f | float %}
+          {%- set lang = l_f | float %}
+          {%- set links = y_f | float %}
+          {%- set rechts = links + b_f | float %}
+          {%- set x0 = 0 - d * sin(b) %}
+          {%- for ziel_art in ['boden', 'tisch'] %}
+            {%- set tisch = ziel_art == 'tisch' %}
+            {%- set aktiv = (schreibtisch == 'belegt' and t_s | float(0) > 0
+                             and b_s | float(0) > 0) if tisch
+                  else (raum == 'belegt' and x_max | float(0) > 0) %}
+            {%- if aktiv %}
+              {%- set q0 = z_k | float + d * cos(b)
+                    - (z_s | float(0) if tisch else 0) %}
+              {%- set xa = cos(b) + sin(b) * vor %}
+              {%- set xc = x0 + q0 * vor %}
+              {%- set ya = sin(b) * quer %}
+              {%- set yc = q0 * quer %}
+              {%- set bed = [(sin(b), q0),
+                    (xa, xc - (x_s if tisch else x_max) | float(0))] %}
+              {%- if tisch %}
+                {%- set bed = bed + [
+                      (0 - xa, x_s | float(0) + t_s | float - xc),
+                      (0 - ya, rechts - yc - y_s | float(0)),
+                      (ya, y_s | float(0) + b_s | float - links + yc)] %}
+              {%- endif %}
+              {%- set g = namespace(von=unten, bis=unten + lang, trifft=true) %}
+              {%- for a, c in bed %}
+                {%- if a > 0 %}
+                  {%- set g.von = [g.von, 0 - c / a] | max %}
+                {%- elif a < 0 %}
+                  {%- set g.bis = [g.bis, 0 - c / a] | min %}
+                {%- elif c <= 0 %}
+                  {%- set g.trifft = false %}
+                {%- endif %}
+              {%- endfor %}
+              {%- if g.trifft and g.von < g.bis %}
+                {%- set p = 100 * (g.von - unten) / lang %}
+                {%- if tisch %}
+                  {%- set erg.tisch = p | round(4) %}
+                {%- else %}
+                  {%- set erg.boden = clamp(p, mindestposition, 100) | round(4) %}
+                {%- endif %}
+              {%- endif %}
+            {%- endif %}
+          {%- endfor %}
+        {%- endif %}
+        {{ {'boden': erg.boden, 'tisch': erg.tisch} }}
+      p_fleck: "{{ [fleck.boden, fleck.tisch] | min }}"
+
+      # 4. Hitze-Regel. p_unten = 0 nur bei leerem Raum, sonst p_min (belegt
+      # und unbekannt). Sind die Winkel vertauscht, gibt es keinen Übergang.
+      p_hitze: >-
+        {%- if strahl and warm %}
+          {%- set c = state_attr(sonneneinfall, 'cos_einfall') | float %}
+          {%- set auf = cos(winkel_auf | float * pi / 180) %}
+          {%- set zu = cos(winkel_zu | float * pi / 180) %}
+          {%- set k = clamp((c - auf) / (zu - auf), 0, 1) if zu > auf
+                else (1 if c >= auf else 0) %}
+          {%- set p_unten = 0 if raum == 'leer' else mindestposition | float %}
+          {{ (100 - (100 - p_unten) * k) | round(4) }}
+        {%- else %}
+          100
+        {%- endif %}
+
+      # 5. Ziel: Glasanteil in %, dann Motorposition. none = nicht berechenbar.
+      # p_min steckt schon in den Regeln, wirkt also vor der Kalibrierung.
+      # 0 und 100 bleiben Endlagen. p_motor ist ganzzahlig, weil
+      # cover.set_cover_position nur ganze Zahlen nimmt.
+      ziel: >-
+        {%- if not (rechenbar and helfer_ok) %}
+          {{ none }}
+        {%- elif sonne %}
+          {{ [p_fleck, p_hitze] | min }}
+        {%- else %}
+          100
+        {%- endif %}
+      p_motor_genau: >-
+        {%- if ziel is none %}
+          {{ none }}
+        {%- elif 0 < ziel < 100 %}
+          {{ (aufsetzpunkt | float + ziel / 100
+              * (glas_endpunkt | float - aufsetzpunkt | float)) | round(4) }}
+        {%- else %}
+          {{ ziel }}
+        {%- endif %}
+      p_motor: >-
+        {{ none if p_motor_genau is none else p_motor_genau | round(0) | int }}
+      # Nur zum Nachsehen im Trace.
+      grund: >-
+        {%- if not helfer_ok %}Helfer ohne Wert
+        {%- elif not sonnenstand_ok %}Sonnenstand fehlt
+        {%- elif not winkel_ok %}Einfallswinkel fehlt
+        {%- elif not masse_ok %}Maße des Fensters ungültig
+        {%- elif not (sonne and strahl) %}keine Sonne
+        {%- elif warm %}warm: Fleck- und Hitze-Regel
+        {%- else %}kalt: Fleck-Regel
+        {%- endif %}
+
+  # Helfer nur schreiben, wenn sich etwas ändert: Bei „Modus warm“ zählt
+  # last_changed, und jede Schreibung landete sonst in der Datenbank.
+  - alias: Helfer „Sonne“
+    if:
+      - condition: template
+        value_template: "{{ helfer_ok and sonne != sonne_bisher }}"
+    then:
+      - action: "input_boolean.turn_{{ 'on' if sonne else 'off' }}"
+        target:
+          entity_id: !input sonne_helfer
+  - alias: Helfer „Schwelle gekreuzt um“
+    if:
+      - condition: template
+        value_template: "{{ helfer_ok and gekreuzt != gekreuzt_bisher }}"
+    then:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: !input schwelle_helfer
+        data:
+          timestamp: "{{ gekreuzt }}"
+  - alias: Helfer „Modus warm“
+    if:
+      - condition: template
+        value_template: "{{ helfer_ok and warm != warm_bisher }}"
+    then:
+      - action: "input_boolean.turn_{{ 'on' if warm else 'off' }}"
+        target:
+          entity_id: !input modus_warm_helfer

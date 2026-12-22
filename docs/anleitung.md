@@ -119,8 +119,14 @@ untere Teil gehört zur Beschattung (siehe unten). Alle Zahlen sind Beispiele.
 ![Skizze: Ausrichtung, Neigung, Einfallswinkel, Helligkeit aus der PV und Maße des Raums](bilder/dachfenster-geometrie.svg)
 
 Liegt eine PV-Anlage in derselben Dachfläche, stehen Ausrichtung und Neigung meist in ihrer
-Planung bzw. in der Prognose-Integration. Achtung: Manche Programme zählen den Azimut anders
-(z. B. 0 = Süd); hier gilt immer der Kompass.
+Planung bzw. in der Prognose-Integration. Hier gilt immer der Kompass. Die Zahlen im Beispiel unten
+durch die eigenen ersetzen:
+
+- **Direkt übernehmen** (gleiche Zählweise, Neigung 0° = waagerecht): die Werte je Panel-Gruppe aus
+  Solar Forecast ML und die Werte aus der Integration Forecast.Solar in Home Assistant.
+- **Azimut umrechnen:** Die Forecast.Solar-API zählt ab Süden (0 = Süd, −90 = Ost, 90 = West), also
+  180 addieren. Solcast zählt ab Norden, aber mit Westen positiv (−90 = Ost, 90 = West), also bei
+  negativen Werten das Minus weglassen und positive von 360 abziehen.
 
 **Beispiel für `configuration.yaml`:**
 
@@ -381,10 +387,56 @@ welcher Zweig lief. Bei der Regenprüfung steht dort auch die Antwort der Vorher
   unter Werkzeuge → Aktionen nach `notify.mobile_app_` suchen.
 - Regenmeldung in jedem Intervall: Helfer ohne Datum oder gelöscht (siehe oben).
 
-## Beschattung (in Vorbereitung)
+## Beschattung (im Aufbau)
 
-Der Blueprint ist noch nicht gebaut. Beschrieben ist er in `docs/ENTWURF.md` Abschnitt 4.3. Die Maße
-lassen sich aber schon vorbereiten.
+Der Blueprint entsteht in vier Schritten (`docs/ENTWURF.md` Abschnitt 4.3). **Der jetzige Stand rechnet
+nur und fährt den Rollladen nicht.** Mit jedem weiteren Schritt kommen Pflichteingaben dazu; eine schon
+angelegte Automation musst du dann ergänzen. Was unten über Fahrten, Handbedienung, Nachtmodus und
+Meldungen steht, beschreibt das Ziel.
+
+### Einrichten (jetziger Stand)
+
+1. Die Sensoren „Fläche – Sonneneinfall“ und „Fläche – Helligkeit aus PV“ für die Dachfläche mit dem
+   Fenster anlegen (oben).
+2. Einen Schalter „Fleck-Regel“ und drei Helfer anlegen: „Modus warm“, „Sonne“ und „Schwelle gekreuzt
+   um“ (Tabelle unter „Helfer“).
+3. Blueprint importieren, in der Liste „Automation erstellen“, Eingaben ausfüllen:
+   `https://github.com/astrometeo84/roof-window-blueprints/blob/main/blueprints/automation/dachfenster/beschattung.yaml`
+4. Automation öffnen → ⋮ → Traces, einen Lauf wählen, Schritt „Rechnen“, „Geänderte Variablen“. Dort
+   stehen `p_fleck`, `p_hitze`, `ziel` (offener Teil des Glases in %), `p_motor` (Position für den
+   Rollladen) und `grund`.
+
+Ist `ziel` leer (`null`), nennt `grund` die Ursache: „Helfer ohne Wert“ (auch: „Schwelle gekreuzt um“ ohne Datum
+angelegt), „Sonnenstand fehlt“, „Einfallswinkel fehlt“ oder „Maße des Fensters ungültig“.
+
+Am Tag der Einrichtung kann „Sonne“ einmal ohne Verzögerung umschalten: Ein neuer Helfer steht auf
+00:00 Uhr.
+
+### Traces und Logbuch
+
+Die Automation läuft jede Minute.
+
+- **Traces:** Der Blueprint behält die letzten 60, also höchstens eine Stunde. Für mehr oder weniger:
+  Automation öffnen → ⋮ → „In YAML bearbeiten“, auf oberster Ebene eintragen und speichern:
+
+  ```yaml
+  trace:
+    stored_traces: 120
+  ```
+
+  Mehr Traces brauchen mehr Arbeitsspeicher.
+- **Logbuch und Datenbank:** Jeder Lauf erzeugt einen Eintrag, rund 1440 am Tag. Wer das nicht will,
+  nimmt die Automation in `configuration.yaml` aus (Beispielname ersetzen) und startet Home Assistant
+  neu. Das Logbuch richtet sich laut Doku nach demselben Filter (am Gerät noch nicht geprüft):
+
+  ```yaml
+  recorder:
+    exclude:
+      entities:
+        - automation.beispiel_beschattung
+  ```
+
+  Gibt es schon einen Abschnitt `recorder:`, die Zeile dort ergänzen.
 
 ### Maße
 
@@ -415,7 +467,8 @@ Die Maße des Fensters (z_K, s_F, l_F, y_F, b_F) sind Pflicht.
 ### Helfer
 
 Der Blueprint merkt sich seinen Zustand in zehn Helfern, damit er einen Neustart von Home Assistant
-übersteht. Jedes Fenster braucht eigene. Eine Schritt-für-Schritt-Anleitung kommt mit dem Blueprint.
+übersteht. Jedes Fenster braucht eigene. Der jetzige Stand braucht nur die letzten drei der Tabelle.
+Anlegen unter Einstellungen → Geräte & Dienste → Helfer.
 
 | Helfer | Art | Einstellung |
 |---|---|---|

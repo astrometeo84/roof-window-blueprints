@@ -62,3 +62,70 @@
       ganz_offen_von: 15
       ganz_offen_bis: 85
       winkel_ueberbrueckung: 3
+
+# Beschattung, minimal
+- id: beispiel_beschattung_minimal
+  alias: Dachfenster – Beschattung (minimal)
+  use_blueprint:
+    path: dachfenster/beschattung.yaml
+    input:
+      sonneneinfall: sensor.beispiel_sonneneinfall
+      helligkeit: sensor.beispiel_helligkeit
+      temperatur_innen: sensor.beispiel_innen
+      temperatur_aussen: sensor.beispiel_aussen
+      fleck_regel: input_boolean.beispiel_fleck_regel
+      modus_warm_helfer: input_boolean.beispiel_modus_warm
+      sonne_helfer: input_boolean.beispiel_sonne
+      schwelle_helfer: input_datetime.beispiel_schwelle
+      z_k: 1.0
+      s_f: 0.3
+      l_f: 1.18
+      y_f: 1.0
+      b_f: 0.94
+
+# Beschattung, vollständig
+- id: beispiel_beschattung_vollstaendig
+  alias: Dachfenster – Beschattung (vollständig)
+  use_blueprint:
+    path: dachfenster/beschattung.yaml
+    input:
+      sonneneinfall: sensor.beispiel_sonneneinfall
+      helligkeit: sensor.beispiel_helligkeit
+      temperatur_innen: sensor.beispiel_innen
+      temperatur_aussen: sensor.beispiel_aussen
+      fleck_regel: input_boolean.beispiel_fleck_regel
+      modus_warm_helfer: input_boolean.beispiel_modus_warm
+      sonne_helfer: input_boolean.beispiel_sonne
+      schwelle_helfer: input_datetime.beispiel_schwelle
+      z_k: 1.0
+      s_f: 0.3
+      l_f: 1.18
+      y_f: 1.0
+      b_f: 0.94
+      raum_belegt:
+        - binary_sensor.beispiel_raum_1
+        - binary_sensor.beispiel_raum_2
+      schreibtisch_belegt:
+        - binary_sensor.beispiel_schreibtisch
+      laibungstiefe: 0.25
+      aufsetzpunkt: 8
+      glas_endpunkt: 92
+      x_max: 3.0
+      x_s: 2.0
+      y_s: 0.6
+      t_s: 0.8
+      b_s: 1.6
+      z_s: 0.75
+      helligkeit_schwelle: 35000
+      sonne_ein_minuten: 5
+      sonne_aus_minuten: 20
+      delta_t_warm: 6
+      delta_t_kalt: 2
+      aussen_warm: 29
+      aussen_kalt: 26
+      innen_warm: 24
+      innen_kalt: 21
+      modus_minuten: 45
+      winkel_auf: 65
+      winkel_zu: 25
+      mindestposition: 15

@@ -339,7 +339,8 @@ der Beleg in der HA-Doku (hier) und der Vergleich im echten HA (Live-Prüfung, S
 **Quelle ist `docs/ENTWURF.md` Abschnitt 4.3.** Dieser Abschnitt fasst Formeln und Prüfwerte für
 Tests und Prüfung zusammen und legt nichts Neues fest. Weicht er von ENTWURF 4.3 ab, gilt
 ENTWURF; dann hier nachziehen. Was noch offen ist, steht in ENTWURF Abschnitt 8 („Beschattung
-(4.3), offen“). Tests zu den Eigenheiten unten entstehen mit dem Blueprint in Etappe 7.
+(4.3), offen“). Tests zu den Eigenheiten unten:
+`tests/test_vorlagen.py::TestBeschattungRechnung` (PR 7a).
 
 ### Bezeichnungen
 
@@ -461,9 +462,16 @@ Fehlversuche stehen nur in ENTWURF 4.3.
 | Fleck und Hitze, h ≤ 0 | −5° / 0° | 100 / 100 |
 | Fleck und Hitze, h genau 0 (keine Division durch 0) | 0° / 0° | 100 / 100 |
 | Fleck und Hitze, cos θ ≤ 0 | 10° / 180° | 100 / 100 |
+| Tisch, cos Δ < 0, x_S 0,4 m | 60° / 120° | 43,5 |
+| Boden, cos Δ < 0, x_max 0,4 m | 60° / 120° | 75,1 |
+| Tisch, Glasstreifen mit z ≤ z_Ziel, z_K 0,4 m, x_S 0,2 m | 39° / 0° | 20,7 |
+| Tisch abgeschaltet, t_S = 0 oder b_S = 0 | 39° / 0° | 100 |
+| Boden abgeschaltet, x_max = 0 | 39° / 0° | 100 |
+| Boden (x_max 3,0 m) und Tisch, Präsenz unbekannt | 39° / 0° | 100 |
+| Hitze, Präsenz unbekannt (p_unten = p_min = 20) | 18° / 0° | 36,7 |
 
 - Bei der Kalibrierung ist der Eingang 66,5 % gerundet; mit dem ungerundeten Tischwert ergibt
-  sich 63,8 %. Der Test muss festlegen, womit er rechnet.
+  sich 63,8 %. Beides ist getestet: 63,9 mit der einzelnen Vorlage, 63,8 im ganzen Lauf.
 - **Nachgerechnet am 05.12.2026** mit einer unabhängigen Rechnung Streifen für Streifen
   (200 000 Streifen, Python): alle damaligen Werte stimmen. Die Werte mit d, die beiden Minima und
   die Endlagen sind am 22.12.2026 ebenso gerechnet (400 000 Streifen).
@@ -471,4 +479,6 @@ Fehlversuche stehen nur in ENTWURF 4.3.
   Das ist **nicht** der Sonderfall cos θ ≤ 0.
 - „10° / 180°“ beweist den Sonderfall cos θ ≤ 0 nicht: Ohne ihn käme bei diesen Maßen auch 100 / 100
   heraus.
-- Noch ohne Prüfwert: cos Δ < 0, Glasstreifen mit z ≤ z_Ziel, abgeschaltete Ziele.
+  Den Sonderfall beweist `test_kein_strahl_bei_cos_genau_null`.
+- Die Werte mit cos Δ < 0 und mit z ≤ z_Ziel sind am 22.12.2026 ebenso gerechnet (40 000 Streifen).
+  Mit |cos Δ| kämen 3,8 (Tisch) und 20 (Boden) heraus, ohne die Prüfung z > z_Ziel 8,9.

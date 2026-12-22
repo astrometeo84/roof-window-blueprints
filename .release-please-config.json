@@ -11,6 +11,7 @@
       "draft": false,
       "prerelease": false,
       "extra-files": [
+        "blueprints/automation/dachfenster/beschattung.yaml",
         "blueprints/automation/dachfenster/dachfenster_offen_warnung.yaml",
         "blueprints/template/dachfenster/flaeche_helligkeit_pv.yaml",
         "blueprints/template/dachfenster/flaeche_sonneneinfall.yaml"

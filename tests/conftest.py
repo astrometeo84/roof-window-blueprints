@@ -21,6 +21,9 @@ Blueprints sie nutzen:
   ``is_number``, ``int`` wie in HA, ``device_attr`` aus einer Gerätetabelle,
   ``slugify`` (Nachbau ohne python-slugify, Umfang in ``ha_slugify``),
   Template-Variablen und ``trigger_variables``.
+* Für die Beschattung (Etappe 7): ``fuehre_aus`` spielt ``actions:`` durch und
+  schreibt die Helfer in die Zustandstabelle; so sind Abläufe über mehrere
+  Minuten testbar. Nur die benutzten Schrittarten, alles andere ist ein Fehler.
 
 Beleg für die nachgebauten Funktionen: Skill ``sonnengeometrie``, Abschnitt 5.
 Weicht der Nachbau von HA ab, ist ein Test wertlos. Die CI fängt das NICHT ab:
@@ -377,3 +380,76 @@ def native(text: str) -> Any:
 
 def render(template: str, hass: FakeHass, **context: Any) -> Any:
     return native(make_env(hass).from_string(template).render(**context))
+
+
+# --------------------------------------------------------------------------
+# Ablauf (actions:) durchspielen
+# --------------------------------------------------------------------------
+def _dienst(hass: FakeHass, dienst: str, entity: str, daten: dict[str, Any]) -> None:
+    """Wirkung der benutzten Dienste auf die Zustandstabelle.
+
+    ``last_changed`` ändert sich wie in HA nur, wenn sich der Zustand ändert.
+    ``input_datetime`` mit ``timestamp``: Das Attribut ``timestamp`` hat danach
+    genau diesen Wert, auch 0 (``components/input_datetime``).
+    """
+    alt = hass.states[entity][0]
+    if dienst in ("input_boolean.turn_on", "input_boolean.turn_off"):
+        assert not daten, daten
+        hass.set(entity, "on" if dienst.endswith("_on") else "off", **hass.states[entity][1])
+    elif dienst == "input_datetime.set_datetime":
+        assert set(daten) == {"timestamp"}, daten
+        ts = float(daten["timestamp"])
+        text = datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        hass.set(entity, text, **{**hass.states[entity][1], "timestamp": ts})
+    else:
+        raise NotImplementedError(f"Dienst {dienst}")
+    if hass.states[entity][0] != alt:
+        hass.seit(entity, hass.jetzt)
+
+
+def fuehre_aus(blueprint: dict, hass: FakeHass, eingaben: dict[str, Any],
+               **kontext: Any) -> tuple[dict[str, Any], list[tuple[str, str, dict]]]:
+    """Einen Lauf durchspielen: (Variablen am Ende, gesendete Aktionen der Reihe nach).
+
+    Wie HA: ``variables:`` eines Schritts der Reihe nach, spätere Schritte sehen
+    sie (``helpers/script_variables.py``). Anders als bei den obersten
+    ``variables:`` überschreibt ein Schritt gleichnamige Werte.
+    """
+    werte = {**kontext, **blueprint_variablen(blueprint, eingaben, hass, **kontext)}
+    gesendet: list[tuple[str, str, dict]] = []
+
+    def wert(knoten: Any) -> Any:
+        if isinstance(knoten, tuple) and knoten[0] == "INPUT":
+            return _eingabe(blueprint, eingaben, knoten[1])
+        if isinstance(knoten, dict):
+            return {k: wert(v) for k, v in knoten.items()}
+        if isinstance(knoten, str) and "{" in knoten:
+            return render(knoten, hass, **werte)
+        return knoten
+
+    def schritte(liste: list[dict]) -> None:
+        for schritt in liste:
+            arten = set(schritt) - {"alias"}
+            if arten == {"variables"}:
+                for name, vorlage in schritt["variables"].items():
+                    werte[name] = wert(vorlage)
+            elif arten == {"if", "then"}:
+                if all(bedingung(b) for b in schritt["if"]):
+                    schritte(schritt["then"])
+            elif arten <= {"action", "target", "data"} and "action" in arten:
+                dienst = wert(schritt["action"])
+                entity = wert(schritt["target"]["entity_id"])
+                daten = wert(schritt.get("data") or {})
+                _dienst(hass, dienst, entity, daten)
+                gesendet.append((dienst, entity, daten))
+            else:
+                raise NotImplementedError(f"Schritt {sorted(arten)}")
+
+    def bedingung(b: dict) -> bool:
+        if set(b) - {"alias"} != {"condition", "value_template"} or b["condition"] != "template":
+            raise NotImplementedError(f"Bedingung {b}")
+        # HA: wahr nur bei „true“ (helpers/condition.py, async_template).
+        return str(wert(b["value_template"])).lower() == "true"
+
+    schritte(blueprint["actions"])
+    return werte, gesendet

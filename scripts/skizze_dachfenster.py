@@ -489,7 +489,7 @@ def masse():
         ("t", "Bild: β 40°, z_K 1,0 m, s_F 0,3 m, l_F 1,18 m, Tisch 2,0–2,8 m,", 11.5, False),
         ("t", f"z_S 0,75 m, h 39°, Δ 0° → p_Fleck ≈ {p_fleck:.1f} %".replace(".", ","), 11.5, True),
         ("t", "Laibung: Das Glas sitzt 20–30 cm hinter der Innenfläche. Der Fleck", 11.5, False),
-        ("t", "fällt tiefer (30 cm: h 18° gut 0,5 m, h 10° rund 1,1 m): Rand zugeben.", 11.5, False),
+        ("t", "fällt tiefer (30 cm: h 18° gut 0,5 m, h 10° rund 1,1 m): als d eintragen.", 11.5, False),
         ("t", "Die Regeln selbst zeigt der Entscheidungsbaum (flow-beschattung.svg).", 11.5, False),
     ]
     for i, (art, inhalt, groesse, fett) in enumerate(zeilen):

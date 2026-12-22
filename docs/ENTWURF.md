@@ -1,6 +1,6 @@
 # ENTWURF – roof-window-blueprints
 
-Stand: 09.12.2026 · Status: verbindliche Spezifikation, Änderungen nur per PR
+Stand: 22.12.2026 · Status: verbindliche Spezifikation, Änderungen nur per PR
 
 Vorbilder: [`wled-matrix-display`](https://github.com/astrometeo84/wled-matrix-display) für Aufbau,
 Tests und den automatischen Release-Workflow; [`aiocontrome`](https://github.com/astrometeo84/aiocontrome)
@@ -28,7 +28,10 @@ Gemeint sind Anlagenwerte wie Maße und Kalibrierung, nicht Messwerte zum Verhal
 - Solar-Außenrollladen VELUX SSL (io-homecontrol), in HA über VELUX KIG 300 und HomeKit-Controller.
   Der Rollladen sitzt auf dem Flügel, das Fenster lässt sich auch bei geschlossenem Rollladen öffnen
   → **keine Kollisionslogik**; gefahren wird er trotzdem nur bei geschlossenem Fenster (4.3).
-  Akku über Solarzelle → **wenige Fahrten** (2–4 pro Tag unkritisch).
+  Akku über Solarzelle → **wenige Fahrten**. An klaren, warmen Tagen sind mit den Startwerten aus 4.3
+  etwa 8–10 Beschattungsfahrten zu erwarten (Schätzung aus einer Simulation: Süddach, Beispielmaße
+  aus 4.3, Breite 50°, angenommene Einstrahlung, 22.12.2026); ob der Akku reicht, im ersten
+  Sommer beobachten.
 - KIG 300 über HomeKit-Controller, am Gerät getestet:
   - läuft lokal, auch ohne Internet
   - 100 % = offen bestätigt
@@ -39,6 +42,7 @@ Gemeint sind Anlagenwerte wie Maße und Kalibrierung, nicht Messwerte zum Verhal
       37,6 s, 100 % → 64 % nach 15,7 s, 64 % → 20 % nach 17,8 s
   - Gemeldet wird genau die befohlene Position, auch nach Teilfahrten (64 % und 20 %); 60 s später war
     sie unverändert.
+  - `opening`/`closing` zeigt HA bei Fahrten aus HA sofort, bei der Fernbedienung nicht (22.12.2026).
   - Nach einem WLAN-Neustart war das Gateway einmal offline und brauchte einen Neustart.
 - Fensterkontakt: Shelly BLU Door/Window Mini ZB (SBDW-203C) über Zigbee2MQTT, `binary_sensor`,
   `on` = offen.
@@ -71,7 +75,7 @@ Gemeint sind Anlagenwerte wie Maße und Kalibrierung, nicht Messwerte zum Verhal
 | Position des Rollladens | folgt der Sonne (Fleck- und Hitze-Regel, 4.3) statt fester Beschattungsposition | deckt nur so viel Glas ab, wie Tisch, Boden oder Hitzeschutz brauchen |
 | Cover Automation v2 | fürs Dachfenster nicht zusätzlich; dieselben Helfer für Pause, Nachtmodus und Öffnungszeit | zwei Automationen würden gegeneinander fahren; die Helfer gelten im ganzen Haus |
 | Sensoren | Template-Blueprints | Automations-Blueprints können keine Entitäten anlegen |
-| Stellschrauben (Schwellen, Maße, Grenzen, Zeiten) | Eingaben im Automations-Blueprint | in der Oberfläche änderbar; Helfer nur für Dashboard-Schalter und hausweite Zustände (4.3), dazu für interne Zustände, die einen Neustart überstehen müssen (4.4: letzte Regenmeldung; für 4.3 noch offen, siehe Abschnitt 8) |
+| Stellschrauben (Schwellen, Maße, Grenzen, Zeiten) | Eingaben im Automations-Blueprint | in der Oberfläche änderbar; Helfer nur für Dashboard-Schalter und hausweite Zustände (4.3), dazu für interne Zustände, die einen Neustart überstehen müssen (4.4: letzte Regenmeldung; 4.3: zehn Helfer, ADR-0003) |
 | Azimut-Zählweise | Kompass: 0 = N, 90 = O, 180 = S, 270 = W | wie HA und SFML |
 | SFML | keinen Code übernehmen | proprietäre Lizenz, teils verschleiert; die Physik hier ist Lehrbuchwissen |
 | Lizenz | MIT | wie wled-matrix-display |
@@ -188,8 +192,8 @@ auf der Fläche ab etwa 40 000 lx. Die Umrechnung ist eine Schätzung (etwa ±15
 
 ### 4.3 Automations-Blueprint „Beschattung“
 
-Neu gefasst am 29.11.2026, ergänzt am 04.12.2026 nach Tests am Gerät (nur Spezifikation, gebaut
-wird in Etappe 7). Die früheren Varianten A/B/C und die feste `position_beschattung` entfallen.
+Neu gefasst am 29.11.2026, ergänzt am 04.12.2026 nach Tests am Gerät und am 22.12.2026 um die
+offenen Punkte aus Abschnitt 8 (nur Spezifikation, gebaut wird in Etappe 7). Die früheren Varianten A/B/C und die feste `position_beschattung` entfallen.
 Grundlage ist der Entscheidungsbaum; die Maße zeigt die
 [Skizze](bilder/dachfenster-geometrie.svg). Maßgeblich ist der Text, das Bild ist die Übersicht.
 
@@ -233,10 +237,13 @@ Großbuchstaben nur für A_f, A_s, P, G, E und T. Positionen in % wie in HA: 0 =
 
 **Eingänge**
 
-- `sun.sun` (h, A_s), Sensor aus 4.1 (θ), Sensor aus 4.2 (E)
+- `sun.sun` (h, A_s), Sensor aus 4.1 (θ; β und A_f aus seinen Attributen `neigung` und `azimut`),
+  Sensor aus 4.2 (E)
 - Raumtemperatur T_innen, Außentemperatur T_außen (eigener Sensor im Schatten)
-- Präsenz als `binary_sensor`: „Raum belegt“ und „Schreibtisch belegt“. Wie sie aus
-  Präsenzsensor und Leistungssensor entstehen, klärt ein eigenes Arbeitspaket.
+- Präsenz als `binary_sensor`: „Raum belegt“ und „Schreibtisch belegt“. Beide sind
+  optional. Fehlt einer oder hat er keinen Wert, ist die Präsenz **unbekannt**: kein Boden- bzw.
+  Tisch-Ziel, p_unten = p_min, und eine Handpause endet nur über ihre Höchstdauer. Wie die Sensoren
+  aus Präsenzsensor und Leistungssensor entstehen, klärt ein eigenes Arbeitspaket.
 - Dashboard-Schalter „Fleck-Regel“ und „Automatik Dachfenster“
 - Hausweit, dieselben Helfer wie für CA v2: Pause-Helfer (`input_boolean`, an = pausiert),
   Nachtmodus-Helfer (`input_boolean`), Öffnungszeit (`input_datetime`, nur Uhrzeit)
@@ -247,10 +254,57 @@ Großbuchstaben nur für A_f, A_s, P, G, E und T. Positionen in % wie in HA: 0 =
   `contact: {device_class: "door"}`); bei beiden Klassen heißt `on` offen
   ([HA-Doku](https://www.home-assistant.io/integrations/binary_sensor/)).
 
+**Helfer für den Zustand** (Pflicht, je Fenster eigene; ADR-0003)
+
+| Helfer | Art |
+|---|---|
+| Letzter Befehl: Position (Motorposition) | `input_number` |
+| Letzter Befehl: Zeitpunkt | `input_datetime` |
+| Ausgangsposition, mit Zahl der Fehlversuche (ADR-0004) | `input_number` |
+| Handpause seit | `input_datetime` |
+| Morgen-Öffnen zuletzt erfolgt | `input_datetime` |
+| Morgen-Öffnen zuletzt verpasst | `input_datetime` |
+| Nachtmodus zuletzt erledigt | `input_datetime` |
+| Modus warm | `input_boolean` |
+| Sonne | `input_boolean` |
+| Schwelle gekreuzt um | `input_datetime` |
+
+Alle `input_datetime` mit Datum und Uhrzeit. Vereinbarte Werte für „nichts“:
+
+- **Letzter Befehl: Position = −1** heißt „kein Bezug“; der Helfer braucht deshalb Minimum −1 und
+  Maximum 100. Die nächste brauchbare Position wird dann der Bezug. −1 gilt nach dem Anlegen (ein neuer
+  `input_number` steht auf seinem Minimum), solange eine Pause läuft und am Ende einer Handpause.
+- **„Handpause seit“ und „Schwelle gekreuzt um“ = Zeitstempel 0** (01.01.1970) heißt „keine“.
+- **Ausgangsposition:** ganze Prozent, die Nachkommastelle zählt die Fehlversuche (45,2 = 45 %, zwei
+  Fehlversuche). Minimum 0, Maximum 101, Schrittweite 0,1.
+- „Erfolgt“ und „verpasst“ zählen nur ab der letzten Öffnungszeit, „Nachtmodus zuletzt erledigt“ nur ab
+  dem Einschalten des Nachtmodus (`last_changed`).
+
+Ein neuer `input_datetime` steht nicht auf 0, sondern auf 00:00 Uhr des Tages, an dem er angelegt wurde.
+Der allererste Start wird deshalb an Position −1 und Uhrzeit 00:00:00 des letzten Befehls erkannt, an
+einem beliebigen Tag außer dem 01.01.1970. Der erste Lauf setzt alle Zeitpunkte auf „keine“
+(Zeitstempel 0), Modus kalt und „Sonne“ aus. Steht der Rollladen dann nach der Öffnungszeit über 5 %,
+gilt das Morgen-Öffnen als erfolgt, sonst wird es nachgeholt.
+
+**Ausfall eines Eingangs** (`unavailable`, `unknown` oder kein brauchbarer Wert)
+
+| Eingang | Verhalten |
+|---|---|
+| Helligkeit E | zählt wie unter der Schwelle, nach 30 min also „keine Sonne“ |
+| T_innen oder T_außen | der letzte Modus bleibt |
+| Einfallswinkel (4.1) | keine Beschattungsfahrt; der Nachtmodus läuft weiter, das Morgen-Öffnen fährt auf 100 % |
+| `sun.sun` | keine Beschattungsfahrt; der Nachtmodus läuft weiter, das Morgen-Öffnen wartet |
+| Fensterkontakt | zählt wie offen: keine Fahrt, auch nicht durch den Nachtmodus, danach nachholen (anders als in 4.4) |
+| Pause- oder Nachtmodus-Helfer, Schalter „Automatik Dachfenster“, Öffnungszeit, Zustands-Helfer | keine Fahrt, bis alle wieder einen Wert haben |
+| Schalter „Fleck-Regel“ | zählt wie aus |
+
 **1. Sonne auf dem Glas?**
 
 h > 0 und cos θ > 0 und E ≥ 40 000 lx, mit Verzögerung ein 10 min / aus 30 min.
-Nein → Ziel 100 % (offen).
+Nein → Ziel 100 % (offen). Die Verzögerung gilt nur für die Helligkeit und wird jede Minute aus dem
+Helfer „Schwelle gekreuzt um“ geprüft: Passt E zum Stand von „Sonne“, steht er auf „keine“; weicht E
+erstmals ab, wird er auf jetzt gesetzt. Die Schwelle gilt für alle Regeln, auch für das Tisch-Ziel.
+cos θ wird wie `sonne_trifft_flaeche` in 4.1 auf vier Stellen gerundet verglichen.
 
 Bei h ≤ 0 oder cos θ ≤ 0 trifft kein Strahl das Glas: p_Fleck = 100 und p_Hitze = 100, auch während
 der Verzögerung.
@@ -259,7 +313,10 @@ der Verzögerung.
 
 - warm, wenn ΔT > 5 K oder (T_außen > 28 °C und T_innen > 23 °C)
 - zurück zu kalt, wenn ΔT < 3 K und (T_außen < 27 °C oder T_innen < 22 °C)
-- Jeder Modus gilt mindestens 30 min. Keine weitere Notgrenze.
+- Jeder Modus gilt mindestens 30 min. Keine weitere Notgrenze. Nach einem Neustart bleibt der Modus
+  (Helfer), die 30 min zählen neu.
+- Mit den Startwerten entscheidet nur ΔT und die Grenze von T_außen; die Grenzen von T_innen wirken
+  erst, wenn andere Werte verstellt sind.
 
 **3. Fleck-Regel** (kalt und warm), nur bei Präsenz und Schalter „Fleck-Regel“ an, sonst
 p_Fleck = 100.
@@ -267,13 +324,14 @@ p_Fleck = 100.
 - Boden-Ziel bei „Raum belegt“: Fleck am Boden höchstens bis x_max, untere Grenze p_min.
 - Tisch-Ziel bei „Schreibtisch belegt“: kein Strahl auf den Tisch (Rechteck x_S … x_S + t_S,
   y_S … y_S + b_S auf Höhe z_S), darf bis 0 %.
+- x_max = 0 schaltet das Boden-Ziel ab, t_S = 0 oder b_S = 0 das Tisch-Ziel.
 - p_Fleck = kleinster Wert der aktiven Ziele.
 
 Rechnung je Glasstreifen s (s_F … s_F + l_F):
 
 ```
-z   = z_K + s · sin β
-x   = s · cos β
+z   = z_K + s · sin β + d · cos β
+x   = s · cos β − d · sin β
 x_T = x + (z − z_Ziel) · cos Δ / tan h
 y_T = y − (z − z_Ziel) · sin Δ / tan h      für y = y_F … y_F + b_F
 ```
@@ -285,12 +343,14 @@ oben und deckt bis zum untersten Treffer ab:
 p_Fleck = 100 · (s_Treffer − s_F) / l_F     auf 0 … 100 begrenzt (Boden-Ziel: p_min … 100)
 ```
 
-Ohne Treffer ist p = 100. Boden-Ziel: z_Ziel = 0, Fläche x ≥ x_max über die ganze Raumbreite.
+Ohne Treffer ist p = 100. Boden-Ziel: z_Ziel = 0, Fläche x ≥ x_max. Raumbreite und Raumtiefe sind
+keine Eingaben: Strahlen auf Seiten- oder Rückwand zählen als Treffer, und der Schatten des Tisches
+auf dem Boden zählt nicht (schließt eher zu viel). Glasstreifen mit z ≤ z_Ziel treffen nicht.
 
 Laibung: Das Glas liegt d = 20–30 cm hinter der Innenfläche. Der Fleck fällt dadurch um
-d · (cos β / tan h − sin β) tiefer in den Raum als gerechnet (Sonne von vorn, Δ = 0°). Bei β = 40°
-und d = 30 cm sind das bei h = 18° gut 0,5 m, bei h = 10° rund 1,1 m. Die Anleitung empfiehlt
-deshalb einen Rand um den Tisch.
+d · (cos β / tan h − sin β) tiefer in den Raum (Sonne von vorn, Δ = 0°), bei β = 40° und d = 30 cm
+sind das bei h = 18° gut 0,5 m, bei h = 10° rund 1,1 m. Die Rechnung berücksichtigt das über die
+Eingabe d (Startwert 0). Dass die Laibung selbst Strahlen abfängt, wird nicht gerechnet.
 
 **4. Hitze-Regel** (nur warm)
 
@@ -299,7 +359,8 @@ k       = (cos θ − cos θ_auf) / (cos θ_zu − cos θ_auf)    auf 0 … 1 be
 p_Hitze = 100 − (100 − p_unten) · k
 ```
 
-θ_auf = 60°, θ_zu = 20°; p_unten = p_min bei „Raum belegt“, sonst 0 %.
+θ_auf = 60°, θ_zu = 20°; p_unten = 0 %, wenn der Raum leer ist, sonst p_min (belegt oder
+unbekannt).
 
 **5. Ziel**
 
@@ -309,6 +370,8 @@ p_Hitze = 100 − (100 − p_unten) · k
   **Abweichung von CA v2:** Dort fährt die Beschattung bei 0 % Glas nur bis zum Aufsetzpunkt und
   bei 100 % Glas bis zum Glas-Endpunkt, und die Mindestposition begrenzt die Motorposition. Hier
   begrenzt p_min den Glasanteil vor der Umrechnung.
+- p_Motor wird auf ganze Prozent gerundet, bevor verglichen, gespeichert und gesendet wird
+  (`cover.set_cover_position` nimmt nur ganze Zahlen).
 
 **6. Ausführung** in dieser Reihenfolge
 
@@ -318,44 +381,105 @@ p_Hitze = 100 − (100 − p_unten) · k
    die Pause, bleibt der Rollladen zu, bis ihn jemand von Hand öffnet. Dieses Öffnen zählt als
    Morgen-Öffnen, nicht als Handbedienung. Seine Position gilt als neuer Bezug (Schritt 5), und die
    Automatik übernimmt wieder. Steht der Rollladen am Ende einer Pause nach der Öffnungszeit schon
-   über 5 %, gilt das Morgen-Öffnen als erfolgt.
+   über 5 %, gilt das Morgen-Öffnen als erfolgt; auch das Öffnen von Hand zählt ab über 5 %. Verpasst
+   ist das Morgen-Öffnen nur, wenn zur Öffnungszeit selbst eine Pause lief. Stand es schon aus und
+   beginnt erst danach eine Pause, wird es nachgeholt, ebenso wenn Home Assistant zur Öffnungszeit nicht
+   lief. Das Ende der Pause beendet auch eine Handpause.
 2. **Rollladen nicht verfügbar** (`unavailable` oder `unknown`): keine Fahrt, keine Prüfung auf
-   Handbedienung. Nach der Rückkehr dieselbe Wartezeit wie in Schritt 5, dann normal weiter:
+   Handbedienung. Nach der Rückkehr dieselbe Wartezeit wie in Schritt 5 (gemessen ab
+   `last_changed` des Rollladens), dann normal weiter:
    Handbedienung prüfen, verpasste Fahrten nachholen.
 3. **Fenster offen:** keine Fahrt, nach dem Schließen nachholen (VELUX: Rollladen nur bei
    geschlossenem Fenster bedienen). **Abweichung von CA v2:** Dort fährt der Rollladen beim Öffnen
    des Fensters hoch und danach zurück.
-4. **Nachtmodus an:** zu (0 %), mit Vorrang vor der Handbedienung. Öffnen nur nach dem
+4. **Nachtmodus an:** einmal je Einschalten zu (0 %), mit Vorrang vor einer laufenden Handpause. Gelingt
+   das nicht (Fenster offen, nicht verfügbar, Pause, Befehl nicht ausgeführt), wird es nachgeholt,
+   solange der Nachtmodus an ist. Erledigt ist es, wenn 0 % bestätigt ist oder der Rollladen beim
+   Einschalten schon zu ist (Helfer „Nachtmodus zuletzt erledigt“); das bleibt auch nach dem Ende einer
+   Handpause oder Pause so. Wer danach von Hand öffnet, behält seine Position; nur ein
+   HA-Neustart in der Nacht schließt noch einmal (in Kauf genommen). Öffnen nur nach dem
    Morgen-Öffnen zur Öffnungszeit (nicht während der Pause aus Schritt 1) und vor Sonnenuntergang,
    sonst bleibt der Rollladen stehen. War zur Öffnungszeit nur der Nachtmodus noch an, das Fenster offen
-   oder der Rollladen nicht verfügbar, wird das Öffnen nachgeholt; nach einer Pause aus
-   Schritt 1 gilt die Regel dort. CA v2 hat eine ähnliche Grenze wie den Sonnenuntergang nur beim
-   Öffnen nach dem Ende des Nachtmodus und bei Bewegung.
+   oder der Rollladen nicht verfügbar, oder lief Home Assistant nicht, wird das
+   Öffnen nachgeholt; nach einer Pause aus Schritt 1 gilt die Regel dort. CA v2 hat eine ähnliche Grenze wie den Sonnenuntergang nur beim
+   Öffnen nach dem Ende des Nachtmodus und bei Bewegung. „Vor Sonnenuntergang“ heißt: Der Untergang von
+   heute steht noch bevor (`next_setting` liegt am heutigen Tag), nicht `above_horizon`; so öffnet er im
+   Winter auch vor Sonnenaufgang. Das Morgen-Öffnen fährt direkt auf das Ziel aus Schritt 5 der
+   Rechnung („Ziel“) und gilt auch dann als erfolgt, wenn dieses 0 % ist. Gesetzt wird
+   „erfolgt“, wenn der Befehl bestätigt ist oder der Rollladen schon am Ziel steht.
 5. **Handbedienung**, gemessen als Abweichung der Position vom letzten Befehl der Automatik.
-   Geprüft wird erst, wenn der Rollladen steht und seit dem letzten Befehl der Automatik
-   mindestens 60 s vergangen sind (Wartezeit, einstellbar). Grund: Über KIG 300 und
-   HomeKit-Controller meldet HA die Position erst am Ende der Fahrt, bei einer ganzen Fahrt nach
-   bis zu 43 s (Messwerte in Abschnitt 2).
+   **Wartezeit:** Nach einem Befehl gibt es weder eine Prüfung noch eine weitere Fahrt (auch nicht durch
+   den Nachtmodus), bis der Rollladen die befohlene Position meldet (Befehl bestätigt), höchstens 120 s
+   (einstellbar). Grund: HA meldet die Position erst am Ende der Fahrt, nach bis zu 43 s (Abschnitt 2);
+   geht die Meldung verloren, kommt sie mit der Abfrage im Minutentakt. Meldet der Rollladen `opening`
+   oder `closing`, sendet die Automatik nichts und bewertet danach neu. Fahrten mit der Fernbedienung
+   zeigt HA nicht an; dass die Automatik sie übersteuern kann, ist in Kauf genommen.
+
+   **Nicht ausgeführt** (ADR-0004): Steht der Rollladen nach der Wartezeit unbestätigt noch an der
+   Ausgangsposition (höchstens 2 % Abweichung), ist das keine Handbedienung. Neuer Versuch frühestens 5
+   min nach dem letzten; dafür gelten die Abstände aus Schritt 6 nicht. Sonst entscheidet die Abweichung
+   (Liste unten).
+
+   **Obergrenze** (entschieden 22.12.2026; die 3 ist fest, keine Eingabe): Nach 3 erfolglosen Versuchen
+   hintereinander, der erste Befehl mitgezählt, sendet die Automatik nichts mehr, auch nicht für
+   Nachtmodus und Morgen-Öffnen, und schickt eine Meldung. Gezählt wird ein Versuch, wenn die Wartezeit
+   unbestätigt abgelaufen ist und der Rollladen noch an der Ausgangsposition steht. Damit der Minutentakt
+   keinen Versuch doppelt zählt, wird die Ziffer im Helfer erst beim Senden des nächsten Versuchs erhöht,
+   nach dem dritten zusammen mit Stopp und Meldung. Wieder frei ist sie, wenn der Rollladen eine andere
+   Position als die Ausgangsposition meldet (mehr als 2 % Abweichung, auch nach einer Handbedienung, die
+   dann wie üblich bewertet wird) oder ab der nächsten Öffnungszeit; danach zählt sie wieder ab 0. Die
+   Rückkehr aus `unavailable` mit unveränderter Position genügt nicht. Auch das Ende einer Pause gibt
+   frei: Der Bezug beginnt neu, der Zähler steht auf 0. Solange der Rollladen nicht verfügbar ist, wird
+   weder gesendet noch gezählt.
+
+   **Meldung:** Empfänger, Dienstaufruf und Grenzfälle wie in 4.4 (Geräteauswahl). Titel
+   „🪟 Rollladen reagiert nicht“, Text „Der Rollladen am Dachfenster hat 3 Befehle nicht ausgeführt. Die
+   Automatik versucht es ab der nächsten Öffnungszeit wieder oder sobald er sich bewegt.“ Je Stopp genau
+   eine Meldung. Der `tag` entsteht aus der Entitäts-ID des Rollladens, damit er die Meldungen aus 4.4
+   (Entitäts-ID des Kontakts) nicht ersetzt.
+
+   Abweichung vom letzten Befehl:
    - unter 5 %: Toleranz, nichts
    - 5–20 %: kurze Pause, bis der Raum 30 min leer ist, höchstens 2 h
    - über 20 %: lange Pause, bis der Raum 30 min leer ist, spätestens bis zur nächsten Öffnungszeit
 
-   Während einer solchen Handpause fährt die Automatik nicht, nur der Nachtmodus schließt. Jede
-   Handpause endet spätestens zur Öffnungszeit, und das Morgen-Öffnen läuft normal.
+   Während einer solchen Handpause fährt die Automatik nicht, nur der Nachtmodus schließt. Jede Handpause
+   endet spätestens zur Öffnungszeit, und das Morgen-Öffnen läuft normal. Erneutes Verstellen startet die
+   Zeit neu, die Art richtet sich nach der neuen Abweichung vom letzten Befehl; unter 5 % endet die
+   Handpause sofort. Beginnt eine Handpause, wird die Ausgangsposition auf den letzten Befehl gesetzt,
+   Zähler 0; sonst sähe ein späteres Zurückstellen wie ein nicht ausgeführter Befehl aus. Erneutes
+   Verstellen wird erkannt am Auslöser (alte und neue Position), deshalb nicht, während Home Assistant
+   nicht läuft. „Raum 30 min leer“ zählt frühestens ab dem Verstellen.
 
    **Bezug nach einer Pause:** Endet eine Handpause oder die Pause aus Schritt 1, gilt die aktuelle
    Position als neuer Bezug. Das gilt auch, solange es noch keinen letzten Befehl gibt. Ist
    der Rollladen am Pausenende nicht verfügbar oder fährt er, gilt die erste Position nach Rückkehr
-   und Wartezeit als neuer Bezug. War er nicht verfügbar, ohne dass dabei eine Pause endete
-   (Schritt 2), wird weiter mit dem letzten Befehl verglichen.
+   und Wartezeit als neuer Bezug; sie entscheidet auch, ob das Morgen-Öffnen als erfolgt gilt (über 5 %).
+   War er nicht verfügbar, ohne dass dabei eine Pause endete (Schritt 2), wird weiter mit dem letzten
+   Befehl verglichen.
 
    **Abweichung von CA v2:** Dort zählt die Abweichung vom berechneten Sollwert, und bei 5–20 %
    wird normal nachgeführt. Hier nicht, weil eine Korrektur von Hand um 10–20 % sonst gleich
    wieder zurückgefahren würde. Über 20 % ruht CA v2 bis zum Ende der laufenden Beschattung; hier
    enden die Pausen, wenn der Raum leer ist, oder nach der genannten Höchstdauer.
-6. **Fahrt-Filter:** Änderung ≥ 10 %, Abstand ≥ 20 min; Schließen für den belegten Tisch schon
-   nach 5 min; 100 % und 0 % immer anfahren.
-7. `cover.set_cover_position`
+6. **Fahrt-Filter:** Verglichen wird das Ziel mit der gemeldeten Position, beides als Motorposition.
+   Steht der Rollladen schon am Ziel, wird nichts gesendet, auch nicht bei 0 %, 100 % und im Nachtmodus
+   (HA würde den Befehl sonst erneut schicken). Dasselbe gilt, wenn der letzte Befehl bestätigt ist,
+   dem neuen Ziel entspricht und die gemeldete Position um weniger als 5 % davon abweicht, z. B. wenn der
+   Rollladen nach 100 % nur 99 % meldet.
+
+   | Fahrt | mind. Änderung | Abstand |
+   |---|---|---|
+   | Beschattung | 20 % | 20 min |
+   | Schließen für den belegten Tisch | 10 % | 5 min |
+   | Beschattung auf 0 % oder 100 % | keine | 20 min, Schließen für den Tisch 5 min |
+   | Nachtmodus, Morgen-Öffnen | keine | keiner, nur die Wartezeit |
+7. `cover.set_cover_position`. Position, Zeitpunkt und Ausgangsposition werden **vor** dem Senden in die
+   Helfer geschrieben (ADR-0004).
+
+**Umsetzung:** `min_version: 2025.4.0`; `mode: queued`, `max: 10`, `max_exceeded: silent`; alle Werte erst in `actions:` lesen, weil HA oberste `variables:` und
+`conditions:` vor dem Warten in der Schlange auswertet; kein `delay` und kein `wait` im Lauf. Neben den
+Eingängen lösen ein Minutentakt, der HA-Start und das Neuladen der Automationen die Auswertung aus.
 
 **Eingaben** (alle Zahlen sind Startwerte, im Blueprint einstellbar)
 
@@ -364,18 +488,22 @@ p_Hitze = 100 − (100 − p_unten) · k
 | Sonne | ab 40 000 lx · ein 10 min · aus 30 min |
 | Modus | ΔT 5 / 3 K · T_außen 28 / 27 °C · T_innen 23 / 22 °C · mind. 30 min |
 | Hitze | θ_auf 60° · θ_zu 20° · p_min 20 % · Raum leer: bis 0 % |
-| Fleck | x_max · Schreibtisch x_S, y_S, t_S, b_S, z_S |
-| Fenster (Messwerte) | z_K, s_F, y_F, l_F, b_F · Aufsetzpunkt und Glas-Endpunkt |
-| Fahrten | Änderung 10 % · Abstand 20 min, Schließen für Tisch 5 min · 100 % und 0 % immer |
-| Hand | Wartezeit nach Befehl 60 s · Toleranz 5 % · kurze Pause ab 5 %, bis Raum 30 min leer, höchstens 2 h · lange Pause über 20 %, bis Raum 30 min leer, spätestens zur Öffnungszeit |
+| Fleck | x_max 0 (aus) · Schreibtisch x_S, y_S, t_S, b_S, z_S je 0 (aus) |
+| Fenster (Messwerte) | z_K, s_F, y_F, l_F, b_F ohne Startwert (Pflicht) · Laibungstiefe d 0 · Aufsetzpunkt 0 % · Glas-Endpunkt 100 % |
+| Fahrten | Änderung 20 % · Abstand 20 min · Schließen für Tisch 10 % und 5 min |
+| Hand | Wartezeit nach Befehl höchstens 120 s · neuer Versuch nach 5 min (höchstens 3 Versuche, fest) · Toleranz 5 % · kurze Pause ab 5 %, bis Raum 30 min leer, höchstens 2 h · lange Pause über 20 %, bis Raum 30 min leer, spätestens zur Öffnungszeit |
+
+Pflicht ohne Startwert sind außerdem Rollladen, Fensterkontakt, die Sensoren aus 4.1 und 4.2, beide
+Temperaturen, Pause-Helfer, Nachtmodus-Helfer, Öffnungszeit, Empfänger der Meldung, die zwei
+Dashboard-Schalter und die zehn Helfer für den Zustand. Optional sind nur die beiden Präsenzsensoren.
 
 **Spätere Optionen:** Tageshöchsttemperatur aus der Vorhersage statt der aktuellen
-Außentemperatur; Eingabe für die Laibungstiefe; Korrektur bei Handbedienung als Versatz mitführen
-(braucht einen Speicher-Helfer); Warnung, wenn der Rollladen länger nicht verfügbar ist (Gateway
+Außentemperatur; Eingabe für die Raumbreite; eigene Schwelle für das Tisch-Ziel; Korrektur
+bei Handbedienung als Versatz mitführen (braucht einen Speicher-Helfer); Warnung, wenn der Rollladen länger nicht verfügbar ist (Gateway
 offline).
 
 **Prüfwerte** (Beispielmaße: β 40°, z_K 1,0 m, s_F 0,3 m, l_F 1,18 m, y_F 1,0 m, b_F 0,94 m; Tisch
-x_S 2,0 m, t_S 0,8 m, y_S 0,6 m, b_S 1,6 m, z_S 0,75 m; Ergebnis auf 0,1 genau)
+x_S 2,0 m, t_S 0,8 m, y_S 0,6 m, b_S 1,6 m, z_S 0,75 m; d = 0, wenn nichts anderes dasteht; Ergebnis auf 0,1 genau)
 
 | Regel | Sonne h / Δ | erwartet |
 |---|---|---|
@@ -395,9 +523,81 @@ x_S 2,0 m, t_S 0,8 m, y_S 0,6 m, b_S 1,6 m, z_S 0,75 m; Ergebnis auf 0,1 genau)
 | Hitze, p_unten 20 / 0 | 55° / 150° | 100 / 100 |
 | Hitze, p_unten 20 / 0 | 60° / 0° | 20 / 0 |
 | Kalibrierung, Aufsetzpunkt 8 %, Glas-Endpunkt 92 % | 66,5 % Glas | 63,9 % Motor |
+| Kalibrierung, ebenso | 20 % Glas | 24,8 % Motor |
+| Kalibrierung, Endlagen | 0 % / 100 % Glas | 0 / 100 % Motor |
+| Tisch, d 0,3 m | 39° / 0° | 61,5 |
+| Tisch, d 0,3 m | 39° / 30° | 72,5 |
+| Boden, x_max 3,0 m, d 0,3 m | 39° / 0° | 65,5 |
+| Tisch, d 0,3 m, seitlich vorbei | 20° / 40° | 100 |
+| Boden und Tisch zugleich, x_max 3,0 m | 39° / 0° | 66,5 |
+| Boden (31,8) und Tisch (45,2) zugleich, x_max 3,0 m | 30° / 0° | 31,8 |
+| warm: Tisch 18,5 und Hitze (p_unten 20) 33,4 | 20° / 0° | 18,5 |
+| warm: Tisch 75,6 und Hitze (p_unten 20) 24,5 | 39° / 30° | 24,5 |
+| Fleck und Hitze, h ≤ 0 | −5° / 0° | 100 / 100 |
+| Fleck und Hitze, h genau 0 (keine Division durch 0) | 0° / 0° | 100 / 100 |
+| Fleck und Hitze, cos θ ≤ 0 | 10° / 180° | 100 / 100 |
 
 Bei der Kalibrierung ist der Eingang 66,5 % gerundet. Rechnet man mit dem ungerundeten Tischwert
 weiter, ergibt sich 63,8 %.
+
+| Modus bisher | T_außen / T_innen | erwartet |
+|---|---|---|
+| kalt | 25,0 / 20,0 °C (ΔT 5,0) | kalt |
+| kalt | 25,1 / 20,0 °C | warm |
+| kalt | 28,1 / 23,1 °C (ΔT 5,0) | warm |
+| warm | 25,0 / 22,0 °C (ΔT 3,0) | warm |
+| warm | 25,0 / 22,1 °C | kalt |
+| warm | 27,5 / 24,6 °C (ΔT 2,9) | warm |
+| kalt | 28,0 / 23,1 °C | kalt |
+| kalt | 26,0 / 24,0 °C | kalt |
+| warm | 27,0 / 24,1 °C | warm |
+| warm | 26,5 / 24,0 °C | kalt |
+| warm, seit 29 min | 20,0 / 22,0 °C | warm |
+| warm, seit 30 min | 20,0 / 22,0 °C | kalt |
+| kalt, seit 29 min | 30,0 / 20,0 °C | kalt |
+
+| Fahrt-Filter: Position → Ziel, letzte Fahrt vor | erwartet |
+|---|---|
+| 60 → 41 %, 30 min | keine Fahrt |
+| 60 → 40 %, 30 min | Fahrt |
+| 60 → 40 %, 19 min | keine Fahrt |
+| 60 → 50 %, 5 min, Schließen für den Tisch | Fahrt |
+| 94 → 100 %, 30 min | Fahrt |
+| 94 → 100 %, 10 min | keine Fahrt |
+| 100 → 100 %, 30 min | nichts senden |
+| 60 → 40 %, 20 min | Fahrt |
+| 60 → 51 %, 5 min, Schließen für den Tisch | keine Fahrt |
+| 60 → 50 %, 4 min, Schließen für den Tisch | keine Fahrt |
+| 40 → 60 %, 5 min, Öffnen bei belegtem Tisch | keine Fahrt |
+| 99 → 100 %, 30 min, letzter Befehl 100 % bestätigt | nichts senden |
+| 100 → 0 %, Nachtmodus, letzter Befehl 0 % bestätigt, danach von Hand geöffnet | Fahrt |
+| 3 → 0 %, 3 min, Nachtmodus, letzter Befehl 3 % bestätigt | Fahrt |
+
+| Letzter Befehl / Ausgangsposition / Position, Wartezeit vorbei | erwartet |
+|---|---|
+| 40 / 40 / 44 % (bestätigt) | nichts |
+| 40 / 40 / 45 % (bestätigt) | kurze Handpause |
+| 40 / 40 / 60 % (bestätigt) | kurze Handpause |
+| 40 / 40 / 61 % (bestätigt) | lange Handpause |
+| 40 / 40 / 100 % (bestätigt, von Hand zurück) | lange Handpause |
+| 40 / 100 / 100 % (nie bestätigt) | nicht ausgeführt, neuer Versuch nach 5 min |
+| 40 / 100 / 99 % (nie bestätigt) | nicht ausgeführt, neuer Versuch nach 5 min |
+| 40 / 100 / 70 % (nie bestätigt) | lange Handpause, Ausgangsposition 40,0 |
+| danach von Hand auf 100 % | weiter lange Handpause, keine Fahrt |
+| −1 / – / 70 % | 70 % wird der Bezug, keine Handpause |
+
+| Fehlversuche (Befehl 40 %, Ausgangsposition 100 %) | erwartet |
+|---|---|
+| 2, Helfer 100,1, Position 100 %, 5 min nach dem letzten Versuch | dritter Versuch, Helfer 100,2, keine Meldung |
+| 2, Position 100 %, 4 min nach dem letzten Versuch | nichts |
+| dritter Versuch, Position 100 %, Wartezeit abgelaufen | Stopp, Helfer 100,3, genau eine Meldung |
+| 3, Position 100 %, nächste Minute | nichts, keine zweite Meldung |
+| 3, Nachtmodus geht an | keine Fahrt |
+| 3, Position 40 % gemeldet | frei, Helfer 40,0, Befehl bestätigt |
+| 3, Position 70 % gemeldet | frei, Helfer 40,0, lange Handpause |
+| 3, Pause an und wieder aus, Position 100 % | frei, Helfer 100,0, 100 % ist der neue Bezug |
+| 3, `unavailable`, dann wieder 100 % | weiter Stopp |
+| 3, Position 100 %, nächste Öffnungszeit erreicht | frei, Zähler 0, nächster Versuch |
 
 ### 4.4 Automations-Blueprint „Dachfenster offen – Warnung“
 
@@ -1245,75 +1445,23 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
   vorher den Blueprint-Zwischenspeicher (Quelltext); Live-Bestätigung beim ersten Deploy.
 - ~~Positionswerte und `cover.set_cover_position` über KIG 300 und HomeKit-Controller~~ geklärt,
   am Gerät getestet (Abschnitt 2)
-- Beschattung (4.3), vor Etappe 7 klären:
+- ~~Beschattung (4.3), vor Etappe 7 klären~~ entschieden am 22.12.2026, siehe 4.3, ADR-0003 und
+  ADR-0004: Speicher in zehn Helfern; nicht ausgeführte Befehle mit Obergrenze und Meldung; Wartezeit 120 s mit Ende bei
+  Bestätigung (die 60 s reichten nur, wenn die Positionsmeldung ankommt); Verstellen während Handpause,
+  Pause und Nachtmodus; Morgen-Öffnen; Ausfall von Eingängen; Fahrt-Filter; Laibungstiefe als Eingabe;
+  Randfälle der Fleck-Regel; Pflichteingaben; Anfangszustand; Prüfwerte.
+- Beschattung (4.3), offen:
   - Präsenz „Raum belegt“ und „Schreibtisch belegt“ aus Präsenz- und Leistungssensor: eigenes
-    Arbeitspaket
-  - Wo stehen letzter Befehl (Position, Zeitpunkt), Modus, Handpause und „Morgen-Öffnen heute
-    erfolgt“, sodass sie einen HA-Neustart überstehen (Helfer)?
-  - Geht ein Befehl verloren, weil das Gateway ausfällt, sieht die Abweichung danach wie
-    Handbedienung aus, weil weiter mit dem letzten Befehl verglichen wird. Wie unterscheiden?
-  - Woran erkennt man, dass der Rollladen steht: Meldet HomeKit-Controller `opening`/`closing`?
-  - β und A_f aus den Attributen `neigung` und `azimut` des Sensors aus 4.1 oder als Eingaben?
-  - Verhalten, wenn Helligkeit, Temperatur, Präsenz oder Fensterkontakt nicht verfügbar sind
-  - Prüfwerte für Modus, Fahrt-Filter und Endlagen der Kalibrierung
-  - Startmodus (kalt oder warm) nach einem Neustart
-  - Was ruht in der Wartezeit: nur die Prüfung auf Handbedienung oder auch Fahrten?
-  - Fahrt-Filter: Änderung gegenüber der Position oder dem letzten Befehl, als Glasanteil oder
-    Motorposition?
-  - Welche Eingaben sind Pflicht ohne Startwert (Maße, x_max, Kalibrierung)?
-  - Reicht der Akku des Solar-Rollladens für die Zahl der Fahrten?
-  - Soll die Tisch-Regel auch unter 40 000 lx greifen?
-  - Nachts von Hand geöffnet: Schließt der Nachtmodus sofort wieder?
-  - Raum schon 30 min leer (Bedienung per App): Endet die Handpause sofort?
-  - Hebt „100 % und 0 % immer“ auch den Abstand von 20 min auf?
-  - ~~Reicht die Wartezeit von 60 s auch für die Öffnungsfahrt?~~ geklärt: ja. Die längste Fahrt
-    dauerte per Skript 37,6 s (0 % → 100 %), von Hand ab Tastendruck gemessen 43 s (100 % → 0 %)
-    (Abschnitt 2).
-  - ~~Genauigkeit nach Teilfahrten~~ geklärt für die gemeldete Position: Der Rollladen meldet genau die
-    befohlene Position (Abschnitt 2). Wo der Behang wirklich steht, zeigt das Ausmessen der
-    Glas-Kalibrierung.
-  - Dauert eine Fahrt bei Kälte oder schwachem Akku länger als die Wartezeit, sieht die alte Position
-    wie Handbedienung aus. Im Winter eine ganze Fahrt nachmessen.
-  - Während einer Fahrt von Hand meldet HA bis zu 43 s lang noch die alte Position: Wie verhindert die
-    Automatik, dass sie in dieser Zeit einen eigenen Befehl sendet?
-  - Erneute Verstellung während einer Handpause: Beginnt die Zeit neu, wird aus der kurzen eine lange
-    Pause?
-  - Handpause und Pause-Helfer gleichzeitig: Läuft die Handpause danach weiter?
-  - „Vor Sonnenuntergang“ (Schritt 4) darf im Winter das Öffnen vor Sonnenaufgang nicht verhindern,
-    also nicht einfach `above_horizon` abfragen.
-  - Ist der Rollladen am Pausenende nicht verfügbar oder fährt er: Entscheidet die erste Position nach
-    Rückkehr und Wartezeit auch, ob das Morgen-Öffnen als erfolgt gilt (über 5 %)?
-  - Ab welcher Position zählt das Öffnen von Hand nach einem verpassten Morgen-Öffnen (Schritt 1):
-    ebenfalls über 5 %?
-  - Steht das Morgen-Öffnen noch aus (Fenster offen, Nachtmodus an oder Rollladen nicht verfügbar) und
-    beginnt erst danach eine Pause aus Schritt 1: Wird es nach der Pause nachgeholt oder gilt es als
-    verpasst?
-  - Läuft Home Assistant zur Öffnungszeit nicht (Neustart, Update): Wird das Morgen-Öffnen nachgeholt?
-  - Laibung: Der nötige Rand hängt von h und Δ ab (β = 40°, d = 30 cm, Δ = 0°: rund 1,1 m bei h = 10°,
-    fast 0 bei h = 50°, darüber leicht negativ). Reicht ein fester Rand, oder kommt die Laibungstiefe
-    gleich als Eingabe in die Rechnung? Bei schräger Sonne verschiebt sich der Fleck auch seitlich um
-    d · cos β · sin Δ / tan h.
-  - Steht der Rollladen schon auf 0 % oder 100 %: Wie verhindert die Automatik, dass „100 % und 0 %
-    immer“ und der Nachtmodus bei jeder Auswertung denselben Befehl erneut senden (Akku, Beginn der
-    Wartezeit)?
-  - Prüfwerte für h ≤ 0, cos θ ≤ 0 und die beiden Minima (Boden- und Tisch-Ziel, p_Fleck und p_Hitze)
-  - Boden-Ziel „über die ganze Raumbreite“: Die Raumbreite ist keine Eingabe. Strahlen mit y_T
-    außerhalb des Raums treffen die Seitenwand, nicht den Boden. Zählen sie als Treffer (der
-    Rollladen schließt dann mehr als nötig), oder braucht es eine Eingabe für die Raumbreite? Die
-    linke Wand (y_T < 0) ist ohne Eingabe erkennbar, nur die rechte braucht die Raumbreite.
-  - Ebenso die Raumtiefe (Rückwand oder Gegenschräge): Ein Strahl auf die Wand zählt beim
-    Boden-Ziel als Treffer. Das ist die vorsichtige Richtung, ist aber nicht festgelegt.
-  - Sonne seitlich von hinten bei hoher Sonne (cos Δ < 0, cos θ > 0): Der Fleck fällt Richtung
-    Kniestock, x_T kann kleiner als 0 werden (der Strahl trifft die Kniestockwand; z. B. β = 40°,
-    h = 60°, Δ = 180°: x_T an der Glas-Unterkante −0,46 m). Für Boden- und Tisch-Ziel ohne Folgen,
-    solange x_max > 0 und x_S > 0; als Mindestwert im Selektor? Ohne Prüfwert.
-  - Glasstreifen unterhalb der Zielhöhe (z_K + s · sin β ≤ z_S, z. B. niedriger Kniestock): Dann
-    ist z − z_Ziel ≤ 0, und die Formel rechnet rückwärts. Festlegen, dass ein solcher Streifen den
-    Tisch nicht trifft.
-  - Boden- und Tisch-Ziel zugleich: Der Tisch beschattet einen Teil des Bodens, gerechnet wird
-    trotzdem mit dem ganzen Boden. Schließt eher zu viel, also unkritisch.
-  - Sonderfall cos θ ≤ 0 (4.3, Schritt 1): auf vier Stellen gerundet verglichen wie
-    `sonne_trifft_flaeche` in 4.1 oder ungerundet?
+    Arbeitspaket. Blockiert Etappe 7 nicht, beide Eingaben sind optional.
+  - Im Winter eine ganze Fahrt nachmessen: Dauert sie bei Kälte oder schwachem Akku länger als 120 s,
+    sieht sie wie ein nicht ausgeführter Befehl aus.
+  - Akku im ersten Sommer beobachten (Abschnitt 2).
+  - Prüfwerte für cos Δ < 0, Glasstreifen mit z ≤ z_Ziel, abgeschaltete Ziele und p_unten bei
+    unbekannter Präsenz: in Etappe 7 mit den Tests.
+  - Über den Winter mit 4.1 und 4.2 prüfen, ob 40 000 lx auch für das Tisch-Ziel passen.
+  - Live-Test Gateway aus: Meldet HA beim Senden einen Fehler, und nach wie vielen Minuten ist der
+    Rollladen `unavailable`? Geht `opening`/`closing` danach von selbst zurück? Sonst wartet die
+    Automatik auf das Ende der Fahrt und zählt keinen Fehlversuch.
 - ~~Warnung (4.4) mit Winkelsensor~~ und ~~Meldungen (4.4)~~ entschieden am 09.12.2026: Kontakt
   entscheidet über offen und zu, Winkel nur über die Stufe; Stufe, lange Öffnung, keine
   Wiederholung, Regen-Helfer, DWD, `tag`, Löschen, Dienstaufruf, `mode` und Pause siehe 4.4

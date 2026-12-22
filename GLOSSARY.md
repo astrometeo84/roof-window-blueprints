@@ -34,3 +34,40 @@ Schätzung, etwa ±15 %. _Nicht:_ Lichtstärke, Lux-Wert eines Lichtsensors.
 
 **Abregelung**: Der Wechselrichter liefert weniger, als die Sonne hergäbe (Nulleinspeisung,
 Einspeisegrenze, voller Akku); E fällt dann zu niedrig aus.
+
+## Beschattung (Baustein 4.3)
+
+**Präsenz**: Aussage, ob der Raum bzw. der Schreibtisch benutzt wird, mit drei Werten: **belegt**,
+**leer** und **unbekannt**. „Unbekannt“ heißt: kein Sensor gewählt oder er liefert keinen Wert.
+_Nicht:_ „unbekannt“ mit „leer“ gleichsetzen; Anwesenheit (das meint Personen im Haus, Baustein 4.4).
+
+**Letzter Befehl**: Position, die die Automatik zuletzt angefordert hat, mit Zeitpunkt. Er ist
+**bestätigt**, sobald der Rollladen diese Position gemeldet hat (Toleranz 5 %).
+
+**Ausgangsposition**: Position des Rollladens unmittelbar vor dem letzten Befehl. Steht er nach der
+Wartezeit unbestätigt noch dort (höchstens 2 % Abweichung), gilt der Befehl als **nicht ausgeführt**.
+
+**Fehlversuch**: nicht ausgeführter Befehl. Nach drei Fehlversuchen hintereinander folgt der **Stopp**:
+keine Fahrt, bis der Rollladen eine andere Position meldet, eine Pause endet oder die nächste
+Öffnungszeit kommt.
+_Nicht:_ ein Befehl, der gar nicht gesendet wurde, weil der Rollladen nicht verfügbar ist.
+
+**Handbedienung**: Verstellung, die nicht von der Automatik kommt (Fernbedienung, App,
+Dashboard), erkannt an der Abweichung vom letzten Befehl. _Nicht:_ ein nicht ausgeführter Befehl.
+
+**Wartezeit**: Zeit nach dem letzten Befehl, in der die Automatik weder fährt noch auf
+Handbedienung prüft. Sie endet, sobald der Befehl bestätigt ist, spätestens nach der eingestellten
+Dauer. _Nicht:_ der Mindestabstand zwischen zwei Fahrten (Fahrt-Filter).
+
+**Handpause**: Zeit nach einer Handbedienung, in der die Automatik nicht beschattet; nur der
+Nachtmodus schließt. **Kurz** bei 5–20 % Abweichung vom letzten Befehl, **lang** darüber.
+_Nicht:_ Pause (der hausweite Pause-Helfer oder der Schalter „Automatik Dachfenster“).
+
+**Pause**: Der Pause-Helfer ist an oder der Schalter „Automatik Dachfenster“ aus; keine Fahrt, auch
+nicht durch den Nachtmodus. Ihr Ende beendet auch eine Handpause. _Nicht:_ Handpause.
+
+**Morgen-Öffnen**: erste Fahrt der Automatik ab der Öffnungszeit, auf das aktuelle Ziel der
+Beschattung. **Ausstehend**, bis sie erfolgt ist; **verpasst** nur, wenn zur Öffnungszeit selbst
+eine Pause lief. Auch Öffnen von Hand über 5 % nach einem verpassten Morgen-Öffnen zählt.
+
+**Laibungstiefe d**: Abstand des Glases von der Innenfläche der Schräge, senkrecht zur Schräge.

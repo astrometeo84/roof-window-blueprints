@@ -823,14 +823,16 @@ def test_warnung_ohne_yaml_anker():
 
 
 # ==========================================================================
-# Beschattung (docs/ENTWURF.md 4.3, Stand PR 7a)
+# Beschattung (docs/ENTWURF.md 4.3, Stand PR 7b)
 # ==========================================================================
 BESCHATTUNG = BLUEPRINT_ORDNER / "automation" / "dachfenster" / "beschattung.yaml"
 
 # Äußere Vorgabe aus docs/ENTWURF.md 4.3, hier einmal ausgeschrieben.
 BESCHATTUNG_PFLICHT = {
     "sonneneinfall", "helligkeit", "temperatur_innen", "temperatur_aussen", "fleck_regel",
-    "modus_warm_helfer", "sonne_helfer", "schwelle_helfer", "z_k", "s_f", "l_f", "y_f", "b_f"}
+    "modus_warm_helfer", "sonne_helfer", "schwelle_helfer", "z_k", "s_f", "l_f", "y_f", "b_f",
+    "rollladen", "fensterkontakt", "pause", "automatik", "oeffnungszeit",
+    "befehl_position_helfer", "befehl_zeit_helfer", "ausgangsposition_helfer"}
 BESCHATTUNG_STARTWERTE = {
     "raum_belegt": [], "schreibtisch_belegt": [],
     "helligkeit_schwelle": 40000, "sonne_ein_minuten": 10, "sonne_aus_minuten": 30,
@@ -839,6 +841,8 @@ BESCHATTUNG_STARTWERTE = {
     "winkel_auf": 60, "winkel_zu": 20, "mindestposition": 20,
     "x_max": 0, "x_s": 0, "y_s": 0, "t_s": 0, "b_s": 0, "z_s": 0,
     "laibungstiefe": 0, "aufsetzpunkt": 0, "glas_endpunkt": 100,
+    "fahrt_aenderung": 20, "fahrt_abstand": 20, "tisch_aenderung": 10, "tisch_abstand": 5,
+    "wartezeit": 120, "toleranz": 5,
 }
 
 
@@ -874,16 +878,24 @@ def test_beschattung_selektoren(beschattung):
         # multiple und Startwert []: "" ließe HA die Automation verwerfen (State-Trigger).
         assert _filter(e[name]) == [{"domain": "binary_sensor"}], name
         assert e[name]["selector"]["entity"]["multiple"] is True, name
-    for name in ("fleck_regel", "modus_warm_helfer", "sonne_helfer"):
+    for name in ("fleck_regel", "modus_warm_helfer", "sonne_helfer", "pause", "automatik"):
         assert _filter(e[name]) == [{"domain": "input_boolean"}], name
-    assert _filter(e["schwelle_helfer"]) == [{"domain": "input_datetime"}]
+    for name in ("schwelle_helfer", "befehl_zeit_helfer", "oeffnungszeit"):
+        assert _filter(e[name]) == [{"domain": "input_datetime"}], name
+    for name in ("befehl_position_helfer", "ausgangsposition_helfer"):
+        assert _filter(e[name]) == [{"domain": "input_number"}], name
+    # Nur Rollläden, die eine Position anfahren können.
+    assert _filter(e["rollladen"]) == [
+        {"domain": "cover", "supported_features": ["cover.CoverEntityFeature.SET_POSITION"]}]
+    assert _filter(e["fensterkontakt"]) == [{"domain": "binary_sensor", "device_class": ["window", "door"]}]
     einheiten = {
         "lx": {"helligkeit_schwelle"},
-        "min": {"sonne_ein_minuten", "sonne_aus_minuten", "modus_minuten"},
+        "min": {"sonne_ein_minuten", "sonne_aus_minuten", "modus_minuten", "fahrt_abstand", "tisch_abstand"},
+        "s": {"wartezeit"},
         "K": {"delta_t_warm", "delta_t_kalt"},
         "°C": {"aussen_warm", "aussen_kalt", "innen_warm", "innen_kalt"},
         "°": {"winkel_auf", "winkel_zu"},
-        "%": {"mindestposition", "aufsetzpunkt", "glas_endpunkt"},
+        "%": {"mindestposition", "aufsetzpunkt", "glas_endpunkt", "fahrt_aenderung", "tisch_aenderung", "toleranz"},
         "m": {"z_k", "s_f", "l_f", "y_f", "b_f", "laibungstiefe", "x_max", "x_s", "y_s", "t_s", "b_s", "z_s"},
     }
     zahlen = {n: f["selector"]["number"] for n, f in e.items() if "number" in f["selector"]}
@@ -919,14 +931,27 @@ def test_beschattung_ausloeser(beschattung):
         {"trigger": "state", "id": "raum", "entity_id": ("INPUT", "raum_belegt"), "to": None},
         {"trigger": "state", "id": "schreibtisch", "entity_id": ("INPUT", "schreibtisch_belegt"), "to": None},
         {"trigger": "state", "id": "fleck_regel", "entity_id": ("INPUT", "fleck_regel"), "to": None},
+        {"trigger": "state", "id": "fenster", "entity_id": ("INPUT", "fensterkontakt"), "to": None},
+        {"trigger": "state", "id": "pause", "entity_id": ("INPUT", "pause"), "to": None},
+        {"trigger": "state", "id": "automatik", "entity_id": ("INPUT", "automatik"), "to": None},
+        # Ohne to: Beim Rollladen zählt die Position, und die ist ein Attribut.
+        {"trigger": "state", "id": "rollladen", "entity_id": ("INPUT", "rollladen")},
     ]
 
 
-def test_beschattung_ablauf_ohne_warten_und_noch_ohne_fahrt(beschattung):
-    aktionen = set()
+def test_beschattung_ablauf_ohne_warten(beschattung):
     for schritt in _alle_schritte(beschattung["actions"]):
         assert not {"delay", "wait_template", "wait_for_trigger"} & set(schritt)
+        # Ein gescheiterter Helfer muss den Lauf vor dem Senden beenden.
+        assert "continue_on_error" not in schritt
         if "action" in schritt:
-            aktionen.add(schritt["action"])
             assert schritt["target"]["entity_id"][0] == "INPUT"
-    assert aktionen and not any("cover" in a for a in aktionen), "gefahren wird erst ab PR 7b"
+
+
+def test_beschattung_sendet_genau_einmal_und_zuletzt(beschattung):
+    """ADR-0004: erst die Helfer schreiben, dann senden."""
+    def sendet(knoten):
+        return [s for s in _alle_schritte(knoten) if str(s.get("action", "")).startswith("cover.")]
+
+    assert [s["action"] for s in sendet(beschattung["actions"])] == ["cover.set_cover_position"]
+    assert sendet(beschattung["actions"][-1]) and set(beschattung["actions"][-1]) == {"alias", "if", "then"}

@@ -77,6 +77,14 @@
       modus_warm_helfer: input_boolean.beispiel_modus_warm
       sonne_helfer: input_boolean.beispiel_sonne
       schwelle_helfer: input_datetime.beispiel_schwelle
+      rollladen: cover.beispiel_dachfenster
+      fensterkontakt: binary_sensor.beispiel_dachfenster
+      pause: input_boolean.beispiel_pause
+      automatik: input_boolean.beispiel_automatik
+      oeffnungszeit: input_datetime.beispiel_oeffnungszeit
+      befehl_position_helfer: input_number.beispiel_befehl_position
+      befehl_zeit_helfer: input_datetime.beispiel_befehl_zeit
+      ausgangsposition_helfer: input_number.beispiel_ausgangsposition
       z_k: 1.0
       s_f: 0.3
       l_f: 1.18
@@ -97,6 +105,14 @@
       modus_warm_helfer: input_boolean.beispiel_modus_warm
       sonne_helfer: input_boolean.beispiel_sonne
       schwelle_helfer: input_datetime.beispiel_schwelle
+      rollladen: cover.beispiel_dachfenster
+      fensterkontakt: binary_sensor.beispiel_dachfenster
+      pause: input_boolean.beispiel_pause
+      automatik: input_boolean.beispiel_automatik
+      oeffnungszeit: input_datetime.beispiel_oeffnungszeit
+      befehl_position_helfer: input_number.beispiel_befehl_position
+      befehl_zeit_helfer: input_datetime.beispiel_befehl_zeit
+      ausgangsposition_helfer: input_number.beispiel_ausgangsposition
       z_k: 1.0
       s_f: 0.3
       l_f: 1.18
@@ -129,3 +145,9 @@
       winkel_auf: 65
       winkel_zu: 25
       mindestposition: 15
+      fahrt_aenderung: 15
+      fahrt_abstand: 30
+      tisch_aenderung: 12
+      tisch_abstand: 6
+      wartezeit: 90
+      toleranz: 4

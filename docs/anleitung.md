@@ -389,28 +389,62 @@ welcher Zweig lief. Bei der Regenprüfung steht dort auch die Antwort der Vorher
 
 ## Beschattung (im Aufbau)
 
-Der Blueprint entsteht in vier Schritten (`docs/ENTWURF.md` Abschnitt 4.3). **Der jetzige Stand rechnet
-nur und fährt den Rollladen nicht.** Mit jedem weiteren Schritt kommen Pflichteingaben dazu; eine schon
-angelegte Automation musst du dann ergänzen. Was unten über Fahrten, Handbedienung, Nachtmodus und
-Meldungen steht, beschreibt das Ziel.
+> **Schalter „Automatik Dachfenster“ außerhalb von Tests aus lassen, bei Frost immer.** Das gilt, bis der
+> Blueprint fertig ist (Schritt 7d in `docs/ENTWURF.md` 4.3). Der jetzige Stand fährt am Tag, aber:
+>
+> - Eine **Verstellung von Hand** überfährt er. Der Fahrt-Abstand (20 min) zählt ab dem letzten Befehl der
+>   Automatik, nicht ab deiner Verstellung: Liegt der länger zurück, fährt der Rollladen sofort oder nach
+>   höchstens 3 min zurück.
+> - Einen **nicht ausgeführten Befehl** wiederholt er alle 20 min (für den belegten Tisch alle 5 min), ohne
+>   Obergrenze und ohne Meldung. Ein festgefrorener Rollladen bekäme also immer wieder Befehle.
+> - Den **Nachtmodus** kennt er nicht: Er schließt abends nicht und öffnet ab der Öffnungszeit, auch wenn
+>   ihr noch schlaft.
+
+Mit den nächsten Schritten kommen Pflichteingaben dazu; eine schon angelegte Automation musst du dann
+ergänzen. Was unten über Handbedienung, Nachtmodus und Meldungen steht, beschreibt das Ziel.
+
+Keine andere Automation darf den Rollladen steuern.
 
 ### Einrichten (jetziger Stand)
 
 1. Die Sensoren „Fläche – Sonneneinfall“ und „Fläche – Helligkeit aus PV“ für die Dachfläche mit dem
    Fenster anlegen (oben).
-2. Einen Schalter „Fleck-Regel“ und drei Helfer anlegen: „Modus warm“, „Sonne“ und „Schwelle gekreuzt
-   um“ (Tabelle unter „Helfer“).
+2. Schalter und Helfer anlegen (Tabellen unter „Helfer“). **„Automatik Dachfenster“ aus lassen.**
 3. Blueprint importieren, in der Liste „Automation erstellen“, Eingaben ausfüllen:
    `https://github.com/astrometeo84/roof-window-blueprints/blob/main/blueprints/automation/dachfenster/beschattung.yaml`
-4. Automation öffnen → ⋮ → Traces, einen Lauf wählen, Schritt „Rechnen“, „Geänderte Variablen“. Dort
-   stehen `p_fleck`, `p_hitze`, `ziel` (offener Teil des Glases in %), `p_motor` (Position für den
-   Rollladen) und `grund`.
+4. Automation öffnen → ⋮ → Traces, einen Lauf wählen, „Geänderte Variablen“:
+   - Schritt „Rechnen“: `p_fleck`, `p_hitze`, `ziel` (offener Teil des Glases in %), `p_motor` (Position
+     für den Rollladen) und `grund`.
+   - Schritt „Fahrt entscheiden“: `fahren` und `fahrt_grund`.
 
 Ist `ziel` leer (`null`), nennt `grund` die Ursache: „Helfer ohne Wert“ (auch: „Schwelle gekreuzt um“ ohne Datum
 angelegt), „Sonnenstand fehlt“, „Einfallswinkel fehlt“ oder „Maße des Fensters ungültig“.
 
-Am Tag der Einrichtung kann „Sonne“ einmal ohne Verzögerung umschalten: Ein neuer Helfer steht auf
-00:00 Uhr.
+Der allererste Lauf setzt die Helfer auf ihre Anfangswerte und fährt nicht. Die Zeitpunkte zeigen danach
+den 01.01.1970, das heißt „keine“.
+
+**Warum fährt er nicht?** `fahrt_grund` nennt den ersten Punkt, der zutrifft:
+
+| `fahrt_grund` | Bedeutung |
+|---|---|
+| Helfer ohne Wert | Ein Helfer, ein Schalter oder die Öffnungszeit ist nicht verfügbar oder ohne Datum bzw. Uhrzeit angelegt |
+| Helfer falsch eingestellt | Minimum, Maximum oder Schrittweite eines Nummer-Helfers stimmt nicht (Tabelle unten) |
+| erster Lauf | Anfangswerte gesetzt, ab der nächsten Minute geht es los |
+| pausiert | Pause-Helfer an oder „Automatik Dachfenster“ aus |
+| Rollladen nicht verfügbar | keine Verbindung oder keine Position |
+| Rollladen fährt gerade | – |
+| wartet auf die Position | nach einem Befehl oder nach der Rückkehr des Rollladens, höchstens 120 s |
+| Fenster offen | auch, wenn der Kontakt keinen Wert hat |
+| kein Ziel, siehe grund | `grund` im Schritt „Rechnen“ |
+| am Ziel | – |
+| vor der Öffnungszeit, nach Sonnenuntergang | Er würde öffnen, darf es aber erst wieder am Tag. Schließen geht immer |
+| Änderung zu klein | unter 20 %, für den belegten Tisch unter 10 % |
+| Abstand zur letzten Fahrt | noch keine 20 min her, für den belegten Tisch keine 5 min |
+| Fahrt | Befehl gesendet |
+
+**Anhalten:** Stopp auf der Fernbedienung hält eine laufende Fahrt an. „Automatik Dachfenster“ aus
+verhindert jede weitere, stoppt aber keine laufende. Immer beides tun: Bleibt der Schalter an, fährt er nach
+dem Abstand weiter.
 
 ### Traces und Logbuch
 
@@ -464,27 +498,75 @@ Tisch ist dann nicht nötig. Ohne Angabe (0) reicht die Sonne weiter auf den Tis
 Ohne x_max (0) ist das Boden-Ziel aus, ohne Tiefe oder Breite des Schreibtischs das Tisch-Ziel.
 Die Maße des Fensters (z_K, s_F, l_F, y_F, b_F) sind Pflicht.
 
+### Aufsetzpunkt und Glas-Endpunkt einmessen
+
+Für die erste Fahrt ist das nicht nötig: Mit den Startwerten 0 und 100 fährt der Rollladen richtig, nur der
+freie Teil des Glases stimmt nicht genau. Miss sie ein, bevor du prüfst, ob die Sonne wirklich vom
+Schreibtisch wegbleibt.
+
+1. Fenster schließen, „Automatik Dachfenster“ aus, Rollladen auf 100 % fahren.
+2. Unter Einstellungen → Werkzeuge → Aktionen in Schritten von 5 schließen (95, 90, …):
+
+   ```yaml
+   action: cover.set_cover_position
+   target:
+     entity_id: cover.DEIN_ROLLLADEN
+   data:
+     position: 95
+   ```
+
+   Von innen aufs Glas schauen. **Glas-Endpunkt** ist die letzte Position, bei der das Glas noch ganz frei
+   ist. Um diese Stelle in Schritten von 1 oder 2 genauer suchen.
+3. Auf 20 % fahren und ebenso weiter schließen. **Aufsetzpunkt** ist die erste Position, bei der unten kein
+   Glas mehr frei ist. Lichtschlitze zwischen den Lamellen zählen nicht.
+4. Beide Werte in der Automation unter „Laibung und Glas-Kalibrierung“ eintragen.
+5. Kontrolle: auf die Mitte zwischen beiden Werten fahren. Unten soll etwa das halbe Glas frei sein. Weicht
+   es um mehr als 5 % der Glaslänge ab, läuft der Rollladen nicht gleichmäßig, und die Fleck-Regel wird
+   dazwischen ungenau.
+
 ### Helfer
 
-Der Blueprint merkt sich seinen Zustand in zehn Helfern, damit er einen Neustart von Home Assistant
-übersteht. Jedes Fenster braucht eigene. Der jetzige Stand braucht nur die letzten drei der Tabelle.
-Anlegen unter Einstellungen → Geräte & Dienste → Helfer.
+Anlegen unter Einstellungen → Geräte & Dienste → Helfer → Helfer erstellen.
 
-| Helfer | Art | Einstellung |
-|---|---|---|
-| Letzter Befehl: Position | Nummer | Minimum **−1**, Maximum 100, Schrittweite 1 |
-| Letzter Befehl: Zeitpunkt | Datum und/oder Uhrzeit | Datum und Uhrzeit |
-| Ausgangsposition | Nummer | Minimum 0, Maximum **101**, Schrittweite **0,1** |
-| Handpause seit | Datum und/oder Uhrzeit | Datum und Uhrzeit |
-| Morgen-Öffnen zuletzt erfolgt | Datum und/oder Uhrzeit | Datum und Uhrzeit |
-| Morgen-Öffnen zuletzt verpasst | Datum und/oder Uhrzeit | Datum und Uhrzeit |
-| Nachtmodus zuletzt erledigt | Datum und/oder Uhrzeit | Datum und Uhrzeit |
-| Modus warm | Schalter | – |
-| Sonne | Schalter | – |
-| Schwelle gekreuzt um | Datum und/oder Uhrzeit | Datum und Uhrzeit |
+Die Namen beginnen mit „Dachfenster“, damit die Helfer in der Liste zusammenstehen; hausweite Helfer
+bleiben ohne. Die Namen sind ein Vorschlag, der Blueprint verlangt keine bestimmten. In dieser Anleitung
+und im Blueprint stehen die Helfer ohne diesen Zusatz am Anfang; „Dachfenster Automatik“ heißt dort
+„Automatik Dachfenster“.
 
-Home Assistant prüft diese Einstellungen nicht. Mit einem anderen Minimum oder ohne Datum arbeitet
-der Blueprint falsch.
+**Schalter und hausweite Helfer**
+
+| Name | Art | Einstellung | Symbol | Eingabe im Blueprint |
+|---|---|---|---|---|
+| Dachfenster Automatik | Schalter | – | `mdi:window-shutter-auto` | Schalter „Automatik Dachfenster“ |
+| Dachfenster Fleck-Regel | Schalter | – | `mdi:desk` | Schalter „Fleck-Regel“ |
+| Pause | Schalter | hausweit, an = pausiert | `mdi:pause-circle-outline` | Pause-Helfer |
+| Öffnungszeit | Datum und/oder Uhrzeit | hausweit, **nur Uhrzeit** | `mdi:weather-sunset-up` | Öffnungszeit |
+
+Pause und Öffnungszeit sind dieselben wie für Cover Automation v2; gibt es sie schon, die vorhandenen
+nehmen.
+
+**Helfer für den Zustand.** Der Blueprint merkt sich seinen Zustand in zehn Helfern, damit er einen Neustart
+von Home Assistant übersteht. Jedes Fenster braucht eigene. Der jetzige Stand braucht sechs davon.
+
+| Name | Art | Einstellung | Symbol | jetzt nötig |
+|---|---|---|---|---|
+| Dachfenster Letzter Befehl Position | Nummer | Minimum **−1**, Maximum 100, Schrittweite 1 | `mdi:target` | ja |
+| Dachfenster Letzter Befehl Zeitpunkt | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:clock-check-outline` | ja |
+| Dachfenster Ausgangsposition | Nummer | Minimum 0, Maximum **101**, Schrittweite **0,1** | `mdi:ray-start` | ja |
+| Dachfenster Handpause seit | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:hand-back-right-outline` | nein |
+| Dachfenster Morgen-Öffnen zuletzt erfolgt | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:weather-sunny` | nein |
+| Dachfenster Morgen-Öffnen zuletzt verpasst | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:weather-sunny-off` | nein |
+| Dachfenster Nachtmodus zuletzt erledigt | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:weather-night` | nein |
+| Dachfenster Modus warm | Schalter | – | `mdi:thermometer-high` | ja |
+| Dachfenster Sonne | Schalter | – | `mdi:white-balance-sunny` | ja |
+| Dachfenster Schwelle gekreuzt um | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:timer-sand` | ja |
+
+Die Eingaben im Blueprint heißen wie die Helfer ohne „Dachfenster“ am Anfang. Bei den Nummern-Helfern als
+Anzeige das Eingabefeld wählen, nicht den Schieberegler, damit sich nichts versehentlich verstellt.
+Geräteklasse und Maßeinheit leer lassen.
+
+Home Assistant prüft diese Einstellungen nicht. Bei einem falschen Bereich oder ohne Datum fährt der
+Blueprint nicht; der Trace nennt den Grund.
 
 **„Ausgangsposition“ nicht von Hand ändern.** In der Nachkommastelle zählt der Blueprint Befehle, die
 der Rollladen nicht ausgeführt hat (45,2 = 45 %, zwei Fehlversuche). Ein geänderter Wert kann die

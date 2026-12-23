@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -192,7 +192,50 @@ class TestNachbau:
         assert werte["c"] == 20 and "nie" not in werte
         assert gesendet == [("input_datetime.set_datetime", "input_datetime.t", {"timestamp": 20})]
         z = h.zustand("input_datetime.t")
-        assert z.attributes == {"has_date": True, "timestamp": 20.0} and z.last_changed == JETZT
+        assert z.attributes == {
+            "has_date": True, "timestamp": 20.0, "hour": 0, "minute": 0, "second": 20} and z.last_changed == JETZT
+
+    def test_datum_im_ort(self):
+        """as_datetime liest ISO-Text mit Zeitzone, as_local rechnet in die Zeitzone von now() um."""
+        h = FakeHass()
+        h.jetzt = datetime(2026, 7, 10, 1, 0, tzinfo=timezone(timedelta(hours=5)))
+        assert render("{{ ('2026-07-09T20:00:00+00:00' | as_datetime | as_local).date() == now().date() }}", h) is True
+        assert render("{{ 'x' | as_datetime(none) is none and none | as_datetime(none) is none }}", h) is True
+        assert render("{{ 'x' | as_datetime is none }}", h) is True
+        fest = "{{ ('2026-07-09T20:00:00+00:00' | as_datetime | as_local).hour }}"
+        assert render(fest, h) == 1 and render(fest, FakeHass()) == 20
+        with pytest.raises(ValueError):
+            render("{{ none | as_datetime }}", h)
+
+    def test_zwischenspeicher_haelt_keine_zustaende_fest(self):
+        """render() übersetzt jede Vorlage nur einmal; Werte müssen trotzdem frisch sein."""
+        vorlage = "{{ 'sensor.t' | has_value }} {{ 'sensor.t' is has_value }} {{ states('sensor.t') }} {{ now().hour }}"
+        a, b = FakeHass().set("sensor.t", "1"), FakeHass()
+        b.jetzt = JETZT + timedelta(hours=1)
+        assert render(vorlage, a) == "True True 1 12" and render(vorlage, b) == "False False unknown 13"
+        a.set("sensor.t", "unknown")
+        assert render(vorlage, a) == "False False unknown 12"
+
+    @staticmethod
+    def _ein_dienst(h, dienst, entity, daten):
+        return fuehre_aus({"blueprint": {"input": {}}, "actions": [
+            {"action": dienst, "target": {"entity_id": entity}, "data": daten}]}, h, {})
+
+    def test_ablauf_nummer_prueft_nur_die_grenzen(self):
+        h = FakeHass().set("input_number.t", "0.0", min=0.0, max=101.0, step=1.0)
+        self._ein_dienst(h, "input_number.set_value", "input_number.t", {"value": 45.2})
+        assert h.states["input_number.t"][0] == "45.2"
+        for falsch in (-1, 102):
+            with pytest.raises(ValueError):
+                self._ein_dienst(h, "input_number.set_value", "input_number.t", {"value": falsch})
+
+    @pytest.mark.parametrize(("ziel", "zustand"), [(20, "closing"), (80, "opening")])
+    def test_ablauf_rollladen_meldet_die_position_erst_spaeter(self, ziel, zustand):
+        h = FakeHass().set("cover.t", "open", current_position=50)
+        self._ein_dienst(h, "cover.set_cover_position", "cover.t", {"position": ziel})
+        assert h.states["cover.t"] == (zustand, {"current_position": 50})
+        with pytest.raises(AssertionError):   # HA nimmt nur ganze Zahlen
+            self._ein_dienst(h, "cover.set_cover_position", "cover.t", {"position": 20.5})
 
     @pytest.mark.parametrize(("dienst", "alt", "neu"), [
         ("input_boolean.turn_on", "off", "on"), ("input_boolean.turn_off", "on", "off"),
@@ -1226,7 +1269,7 @@ class TestDachfensterOffenWarnung:
 
 
 # ==========================================================================
-# 4.3 Beschattung (PR 7a: Rechnung und Ziel, ohne Fahrt)
+# 4.3 Beschattung (Rechnung und Ziel; Fahren am Tag)
 # ==========================================================================
 BESCHATTUNG = BLUEPRINT_ORDNER / "automation" / "dachfenster" / "beschattung.yaml"
 B = {
@@ -1234,6 +1277,10 @@ B = {
     "temperatur_innen": "sensor.t_innen", "temperatur_aussen": "sensor.t_aussen",
     "fleck_regel": "input_boolean.t_fleck", "modus_warm_helfer": "input_boolean.t_warm",
     "sonne_helfer": "input_boolean.t_sonne", "schwelle_helfer": "input_datetime.t_schwelle",
+    "rollladen": "cover.t_rollladen", "fensterkontakt": "binary_sensor.t_fenster",
+    "pause": "input_boolean.t_pause", "automatik": "input_boolean.t_automatik",
+    "oeffnungszeit": "input_datetime.t_oeffnung", "befehl_position_helfer": "input_number.t_befehl",
+    "befehl_zeit_helfer": "input_datetime.t_befehl", "ausgangsposition_helfer": "input_number.t_ausgang",
 }
 RAUM, TISCH = "binary_sensor.t_raum", "binary_sensor.t_tisch"
 # Beispielmaße aus docs/ENTWURF.md 4.3 (äußere Vorgabe).
@@ -1259,7 +1306,7 @@ def _einfall(h, delta) -> dict:
 
 def _zimmer(h=39.0, delta=0.0, lx=HELL, innen="20.0", aussen="10.0", raum="off", tisch="off",
             fleck="on", warm="off", warm_seit=LANGE, sonne="on", schwelle=0.0) -> FakeHass:
-    """Standard: Sonne an und hell, kalt, Raum und Tisch leer."""
+    """Standard: Sonne an und hell, kalt, Raum und Tisch leer. Automatik aus: hier geht es ums Ziel."""
     hass = _sonne(h, (A_F + delta) % 360)
     hass.set(B["sonneneinfall"], "0", **_einfall(h, delta))
     hass.set(B["helligkeit"], lx).set(B["temperatur_innen"], innen).set(B["temperatur_aussen"], aussen)
@@ -1267,12 +1314,42 @@ def _zimmer(h=39.0, delta=0.0, lx=HELL, innen="20.0", aussen="10.0", raum="off",
     hass.set(B["modus_warm_helfer"], warm).seit(B["modus_warm_helfer"], JETZT - warm_seit)
     hass.set(B["sonne_helfer"], sonne).seit(B["sonne_helfer"], JETZT - LANGE)
     hass.set(B["schwelle_helfer"], "x", has_date=True, has_time=True, timestamp=schwelle)
+    hass.seit(B["schwelle_helfer"], datetime.fromtimestamp(schwelle, timezone.utc))
+    _ausfuehrung(hass, automatik="off", bezug=-1)
     return hass
 
 
-def _lauf(bp, hass, **eingaben):
+def _zeitpunkt(ts: float, tz=timezone.utc) -> dict:
+    """Attribute eines input_datetime mit Datum und Uhrzeit."""
+    t = datetime.fromtimestamp(ts, tz)
+    return {"has_date": True, "has_time": True, "timestamp": ts, "hour": t.hour, "minute": t.minute,
+            "second": t.second}
+
+
+def _ausfuehrung(hass, pos=100, zustand=None, bezug=100, vor=LANGE, ausgang=None, automatik="on",
+                 pause="off", fenster="off", oeffnung=(7, 0), untergang=timedelta(hours=4), seit=LANGE):
+    """Rollladen, Fenster, Schalter und Helfer des letzten Befehls (``vor`` = Alter des Befehls)."""
+    jetzt = hass.jetzt
+    zustand = zustand or ("closed" if pos == 0 else "open")
+    hass.set(B["rollladen"], zustand, current_position=pos).seit(B["rollladen"], jetzt - seit)
+    hass.set(B["fensterkontakt"], fenster).set(B["pause"], pause).set(B["automatik"], automatik)
+    h, m = oeffnung
+    hass.set(B["oeffnungszeit"], f"{h:02}:{m:02}:00", has_date=False, has_time=True, hour=h, minute=m,
+             second=0, timestamp=h * 3600 + m * 60)
+    hass.set(B["befehl_position_helfer"], str(float(bezug)), min=-1.0, max=100.0, step=1.0)
+    ts = vor if isinstance(vor, (int, float)) else (jetzt - vor).timestamp()
+    hass.set(B["befehl_zeit_helfer"], "x", **_zeitpunkt(ts, jetzt.tzinfo))
+    hass.set(B["ausgangsposition_helfer"], str(float(max(bezug, 0) if ausgang is None else ausgang)),
+             min=0.0, max=101.0, step=0.1)
+    zustand, attrs = hass.states["sun.sun"]
+    hass.set("sun.sun", zustand, **{
+        **attrs, "next_setting": (jetzt + untergang).astimezone(timezone.utc).isoformat()})
+    return hass
+
+
+def _lauf(bp, hass, anlass="minute", **eingaben):
     alle = {**B, **FENSTER, **TISCHMASSE, "raum_belegt": [RAUM], "schreibtisch_belegt": [TISCH], **eingaben}
-    return fuehre_aus(bp, hass, alle, trigger={"id": "minute"})
+    return fuehre_aus(bp, hass, alle, trigger={"id": anlass})
 
 
 def _werte(bp, hass, **eingaben):
@@ -1505,10 +1582,36 @@ class TestBeschattungRechnung:
         _lauf(schatten, hass)
         assert hass.fn_state_attr(B["schwelle_helfer"], "timestamp") == JETZT.timestamp()
 
-    def test_neuer_helfer_schaltet_einmal_ohne_verzoegerung(self, schatten):
-        """Einrichtungstag (Anleitung): Der Helfer steht auf 00:00 Uhr. Ändert sich mit PR 7b."""
-        heute = JETZT.replace(hour=0, minute=0, second=0).timestamp()
-        assert _werte(schatten, _zimmer(sonne="off", schwelle=heute))["sonne"] is True
+    @pytest.mark.parametrize(("sonne", "lx"), [("off", HELL), ("on", DUNKEL)])
+    def test_ha_start_beginnt_die_verzoegerung_neu(self, schatten, sonne, lx):
+        """Entschieden 22.12.2026. Neuladen und Minutentakt lassen sie weiterlaufen."""
+        for anlass, neu in [("start", True), ("neu_geladen", False), ("minute", False)]:
+            hass = _zimmer(sonne=sonne, lx=lx, schwelle=(JETZT - timedelta(minutes=31)).timestamp())
+            w = _lauf(schatten, hass, anlass=anlass)[0]
+            assert w["sonne"] is ((sonne == "on") if neu else (sonne == "off")), anlass
+            assert hass.fn_state_attr(B["schwelle_helfer"], "timestamp") == (JETZT.timestamp() if neu else 0)
+
+    @pytest.mark.parametrize(("nach", "neu"), [(60, True), (59, False)])
+    def test_lauf_vor_dem_start_ausloeser(self, schatten, nach, neu):
+        """HA hängt Auslöser kurz vor „start“ ein; der Minutentakt kann also früher kommen.
+        last_changed des Helfers liegt nach dem Neustart deutlich hinter seinem Wert."""
+        gekreuzt = JETZT - timedelta(minutes=31)
+        hass = _zimmer(sonne="off", schwelle=gekreuzt.timestamp())
+        hass.seit(B["schwelle_helfer"], gekreuzt + timedelta(seconds=nach))
+        assert _lauf(schatten, hass)[0]["sonne"] is (not neu)
+        if neu:   # danach läuft sie normal weiter und beginnt nicht jede Minute neu
+            for minute in range(1, 11):
+                hass.jetzt = JETZT + timedelta(minutes=minute)
+                assert _lauf(schatten, hass)[0]["sonne"] is (minute == 10)
+
+    def test_ha_start_ohne_laufende_verzoegerung_schreibt_nichts(self, schatten):
+        assert _lauf(schatten, _zimmer(), anlass="start")[1] == []
+
+    @pytest.mark.parametrize("trigger", [None, {"platform": None}])
+    def test_von_hand_ausgefuehrt(self, schatten, trigger):
+        """„Ausführen“ in der Oberfläche: trigger ohne id."""
+        kontext = {} if trigger is None else {"trigger": trigger}
+        assert fuehre_aus(schatten, _zimmer(), {**B, **FENSTER}, **kontext)[0]["ziel"] == 100
 
     def test_keine_sonne_ziel_offen(self, schatten):
         w = _werte(schatten, _zimmer(39, 0, tisch="on", sonne="off", lx=DUNKEL))
@@ -1674,3 +1777,425 @@ class TestBeschattungRechnung:
         ({"warm": "on", "aussen": "30.0"}, "warm: Fleck- und Hitze-Regel")])
     def test_grund(self, schatten, zimmer, grund):
         assert _werte(schatten, _zimmer(**zimmer))["grund"] == grund
+
+
+# --------------------------------------------------------------------------
+# 4.3 Beschattung, Ausführung am Tag
+# --------------------------------------------------------------------------
+SENDEN = "cover.set_cover_position"
+
+
+def _tisch_bei(p, h=39.0):
+    """Tischkante so, dass das Tisch-Ziel bei Δ = 0, d = 0 genau p % ergibt (Formeln aus ENTWURF 4.3)."""
+    s = FENSTER["s_f"] + p / 100 * FENSTER["l_f"]
+    z = FENSTER["z_k"] + s * math.sin(math.radians(BETA)) - TISCHMASSE["z_s"]
+    return {"x_s": s * math.cos(math.radians(BETA)) + z / math.tan(math.radians(h)), "t_s": 5}
+
+
+def _bereit(ziel=100, h=39.0, tisch="off", jetzt=None, **aus):
+    """Zimmer mit Automatik an und dem Boden-Ziel genau bei ``ziel`` (über die Mindestposition)."""
+    hass = _zimmer(h, 0, raum="on" if ziel < 100 else "off", tisch=tisch)
+    if jetzt is not None:
+        hass.jetzt = jetzt
+    return _ausfuehrung(hass, **aus), ({"x_max": 0.1, "mindestposition": ziel} if ziel < 100 else {})
+
+
+def _fahrten(gesendet):
+    return [d["position"] for dienst, _, d in gesendet if dienst == SENDEN]
+
+
+def _fahre(bp, ziel=100, eingaben=None, anlass="minute", **aus):
+    hass, e = _bereit(ziel, **aus)
+    w, gesendet = _lauf(bp, hass, anlass=anlass, **{**e, **(eingaben or {})})
+    assert len(_fahrten(gesendet)) <= 1 and w["fahren"] is bool(_fahrten(gesendet))
+    return hass, w, gesendet
+
+
+def _zahl(hass, name):
+    return float(hass.states[B[name]][0])
+
+
+def _min(n):
+    return timedelta(minutes=n)
+
+
+class TestBeschattungFahrt:
+    """Baustein 4.3, Schritt 6 „Ausführung“, soweit in PR 7b gebaut."""
+
+    # --- Fahrt-Filter: Prüfwerte aus ENTWURF 4.3 ----------------------------
+    @pytest.mark.parametrize(("pos", "ziel", "vor", "fahrt"), [
+        (60, 41, 30, False), (60, 40, 30, True), (60, 40, 19, False), (60, 40, 20, True),
+        (94, 100, 30, True), (94, 100, 10, False), (100, 100, 30, False),
+        (40, 60, 20, True), (40, 59, 30, False),       # Öffnen, beide Seiten der Grenze
+        (6, 0, 20, True), (6, 0, 19, False),           # 0 % ohne Mindeständerung
+    ])
+    def test_filter_beschattung(self, schatten, pos, ziel, vor, fahrt):
+        _, w, gesendet = _fahre(schatten, ziel, pos=pos, bezug=pos, vor=_min(vor))
+        assert w["p_motor"] == ziel and _fahrten(gesendet) == ([ziel] if fahrt else [])
+
+    @pytest.mark.parametrize(("pos", "ziel", "vor", "fahrt"), [
+        (60, 50, 5, True), (60, 51, 5, False), (60, 50, 4, False),
+        (6, 0, 5, True), (6, 0, 4, False),             # Tisch-Ziel selbst 0 %
+    ])
+    def test_filter_tisch(self, schatten, pos, ziel, vor, fahrt):
+        _, w, gesendet = _fahre(schatten, tisch="on", eingaben=_tisch_bei(ziel), pos=pos, bezug=pos,
+                                vor=_min(vor))
+        assert w["p_motor"] == ziel == w["p_motor_tisch"]
+        assert _fahrten(gesendet) == ([ziel] if fahrt else [])
+
+    def test_oeffnen_bei_belegtem_tisch(self, schatten):
+        for vor, fahrt in [(5, []), (20, [60])]:
+            assert _fahrten(_fahre(schatten, tisch="on", eingaben=_tisch_bei(60), pos=40, bezug=40,
+                                   vor=_min(vor))[2]) == fahrt
+
+    @pytest.mark.parametrize(("vor", "fahrt"), [(5, []), (19, []), (20, [100])])
+    def test_sonne_aus_bei_belegtem_tisch(self, schatten, vor, fahrt):
+        """Ohne Sonne gibt es kein Tisch-Ziel: Öffnen erst nach dem normalen Abstand."""
+        hass = _ausfuehrung(_zimmer(39, 0, tisch="on", sonne="off", lx=DUNKEL), pos=60, bezug=60, vor=_min(vor))
+        w, g = _lauf(schatten, hass, **_tisch_bei(40))
+        assert w["fleck"]["tisch"] == 40 and w["p_motor_tisch"] is None and _fahrten(g) == fahrt
+
+    def test_tisch_endlagen_ohne_kalibrierung(self, schatten):
+        """0 % bleibt 0 (nicht der Aufsetzpunkt), 100 % bleibt 100 (nicht der Glas-Endpunkt)."""
+        zu = _fahre(schatten, tisch="on", eingaben={**_tisch_bei(0), "aufsetzpunkt": 12, "glas_endpunkt": 92},
+                    pos=9, bezug=9, vor=_min(5))
+        assert _fahrten(zu[2]) == [0]
+        kein_treffer = {"x_s": 15, "glas_endpunkt": 85}
+        for vor, zahl in [(5, 0), (20, 1)]:
+            _, w, g = _fahre(schatten, 40, tisch="on", eingaben=kein_treffer, pos=100, vor=_min(vor))
+            assert w["p_motor_tisch"] == 100 and len(_fahrten(g)) == zahl
+
+    @pytest.mark.parametrize(("boden", "tisch", "erwartet"), [
+        (30, 50, [30]),    # Tisch-Ziel 10 % darunter: gefahren wird aufs Gesamtziel
+        (30, 51, []),      # nur das Gesamtziel liegt darunter: 20 min gelten
+        (0, 55, []),       # Gesamtziel 0, aber das Tisch-Ziel nicht
+    ])
+    def test_tisch_fahrt_haengt_am_tisch_ziel_allein(self, schatten, boden, tisch, erwartet):
+        assert _fahrten(_fahre(schatten, boden, tisch="on", eingaben=_tisch_bei(tisch), pos=60, bezug=60,
+                               vor=_min(5))[2]) == erwartet
+
+    def test_tisch_vergleich_in_motorposition(self, schatten):
+        """8/92: Glas 50 % = Motor 50, Glas 45 % = Motor 45,8 → 46. Position 56: 10 darunter."""
+        e = {"aufsetzpunkt": 8, "glas_endpunkt": 92}
+        fahrt = _fahre(schatten, tisch="on", eingaben={**_tisch_bei(45), **e}, pos=56, bezug=56, vor=_min(5))
+        assert _fahrten(fahrt[2]) == [46]
+        ohne = _fahre(schatten, tisch="on", eingaben={**_tisch_bei(45), **e}, pos=55, bezug=55, vor=_min(5))
+        assert _fahrten(ohne[2]) == []
+
+    def test_belegter_tisch_sperrt_die_uebrige_beschattung_nicht(self, schatten):
+        """Ein langer Tisch-Abstand darf die normale Fahrt nach 20 min nicht aufhalten."""
+        e = {**_tisch_bei(40), "tisch_abstand": 60}
+        assert _fahrten(_fahre(schatten, tisch="on", eingaben=e, pos=60, bezug=60, vor=_min(20))[2]) == [40]
+
+    @pytest.mark.parametrize(("name", "wert", "ziel", "pos", "vor", "tisch"), [
+        ("fahrt_aenderung", 30, 40, 60, 30, None), ("fahrt_abstand", 40, 40, 60, 30, None),
+        ("tisch_aenderung", 15, None, 60, 6, 50), ("tisch_abstand", 10, None, 60, 6, 50)])
+    def test_filter_eingabe_wirkt(self, schatten, name, wert, ziel, pos, vor, tisch):
+        """Mit dem Startwert fährt er, mit dem strengeren Wert nicht."""
+        basis = _tisch_bei(tisch) if tisch else {}
+        for extra, zahl in [({}, 1), ({name: wert}, 0)]:
+            _, _, g = _fahre(schatten, ziel or 100, tisch="on" if tisch else "off",
+                             eingaben={**basis, **extra}, pos=pos, bezug=pos, vor=_min(vor))
+            assert len(_fahrten(g)) == zahl
+
+    @pytest.mark.parametrize(("pos", "bezug", "ziel", "fahrt"), [
+        (99, 100, 100, []),       # letzter Befehl 100 % bestätigt
+        (95, 100, 100, [100]),    # 5 % Abweichung: nicht mehr bestätigt
+        (96, 100, 100, []),
+        (3, 0, 0, []), (3, 3, 0, [0]),
+        (99, 99, 100, [100]),     # bestätigt, aber anderes Ziel
+        (100, 40, 100, []), (0, 40, 0, []),   # von Hand schon dorthin gestellt
+    ])
+    def test_schon_am_ziel(self, schatten, pos, bezug, ziel, fahrt):
+        assert _fahrten(_fahre(schatten, ziel, pos=pos, bezug=bezug)[2]) == fahrt
+
+    # --- Senden -------------------------------------------------------------
+    def test_helfer_stehen_vor_dem_senden(self, schatten):
+        """ADR-0004: Position, Zeitpunkt, Ausgangsposition, dann der Befehl."""
+        hass, _, gesendet = _fahre(schatten, 40, pos=70, bezug=70, ausgang=90)
+        assert gesendet == [
+            ("input_number.set_value", B["befehl_position_helfer"], {"value": 40}),
+            ("input_datetime.set_datetime", B["befehl_zeit_helfer"], {"timestamp": int(JETZT.timestamp())}),
+            ("input_number.set_value", B["ausgangsposition_helfer"], {"value": 70}),
+            (SENDEN, B["rollladen"], {"position": 40})]
+        assert (_zahl(hass, "befehl_position_helfer"), _zahl(hass, "ausgangsposition_helfer")) == (40, 70)
+
+    def test_ausgangsposition_ist_die_gemeldete_position(self, schatten):
+        """Nicht der alte Befehl: 40 befohlen, von Hand auf 70 gestellt."""
+        hass, _, gesendet = _fahre(schatten, 0, pos=70, bezug=40)
+        assert _fahrten(gesendet) == [0] and _zahl(hass, "ausgangsposition_helfer") == 70
+
+    def test_ruhe_schreibt_nichts(self, schatten):
+        assert _fahre(schatten, 40, pos=40, bezug=40)[2] == []
+
+    # --- Bestätigung und Wartezeit ------------------------------------------
+    @pytest.mark.parametrize(("pos", "bestaetigt"), [(40, True), (44, True), (45, False), (36, True), (35, False)])
+    def test_bestaetigung_setzt_die_ausgangsposition(self, schatten, pos, bestaetigt):
+        hass, w, _ = _fahre(schatten, 40, pos=pos, bezug=40, ausgang=100, vor=_min(1))
+        assert w["bestaetigt"] is bestaetigt
+        assert _zahl(hass, "ausgangsposition_helfer") == (40 if bestaetigt else 100)
+
+    def test_toleranz_eingabe_wirkt(self, schatten):
+        assert _fahre(schatten, 40, pos=47, bezug=40, eingaben={"toleranz": 8})[1]["bestaetigt"] is True
+
+    @pytest.mark.parametrize(("sekunden", "eingaben", "grund"), [
+        (119, {}, "wartet"), (120, {}, "Fahrt"), (120, {"wartezeit": 180}, "wartet"), (180, {"wartezeit": 180}, "Fahrt")])
+    def test_wartezeit_nach_befehl(self, schatten, sekunden, eingaben, grund):
+        """Unbestätigt: Rollladen steht noch auf 100, befohlen war 40, neues Ziel 0."""
+        _, w, g = _fahre(schatten, 0, pos=100, bezug=40, vor=timedelta(seconds=sekunden),
+                         eingaben={"fahrt_abstand": 0, **eingaben})
+        assert w["fahrt_grund"].startswith(grund) and _fahrten(g) == ([0] if grund == "Fahrt" else [])
+
+    def test_wartezeit_endet_mit_der_bestaetigung(self, schatten):
+        _, _, g = _fahre(schatten, 0, pos=40, bezug=40, vor=timedelta(seconds=50), eingaben={"fahrt_abstand": 0})
+        assert _fahrten(g) == [0]
+
+    @pytest.mark.parametrize(("sekunden", "fahrt"), [(119, []), (120, [0])])
+    def test_wartezeit_nach_rueckkehr(self, schatten, sekunden, fahrt):
+        """Gemessen ab last_changed des Rollladens, auch wenn der letzte Befehl lange her ist."""
+        assert _fahrten(_fahre(schatten, 0, pos=100, bezug=40, seit=timedelta(seconds=sekunden))[2]) == fahrt
+
+    def test_wartezeit_mit_bruchteilen_von_sekunden(self, schatten):
+        """last_changed hat Bruchteile, der Minutentakt nicht: sonst eine Minute zu spät."""
+        assert _fahrten(_fahre(schatten, 0, pos=100, bezug=40, seit=timedelta(seconds=119.5))[2]) == [0]
+
+    @pytest.mark.parametrize("zustand", ["opening", "closing"])
+    def test_faehrt_gerade(self, schatten, zustand):
+        """Auch wenn die alte Position noch zum letzten Befehl passt und lange nichts war."""
+        hass, w, g = _fahre(schatten, 0, pos=100, bezug=100, ausgang=50, zustand=zustand)
+        assert g == [] and w["fahrt_grund"] == "Rollladen fährt gerade"
+
+    # --- Bezug ----------------------------------------------------------------
+    def test_ohne_bezug_wird_die_position_der_bezug(self, schatten):
+        hass, w, g = _fahre(schatten, 70, pos=70, bezug=-1, ausgang=33.2)
+        assert _fahrten(g) == []
+        assert (_zahl(hass, "befehl_position_helfer"), _zahl(hass, "ausgangsposition_helfer")) == (70, 70)
+
+    def test_bezug_und_fahrt_im_selben_lauf(self, schatten):
+        hass, _, g = _fahre(schatten, 40, pos=70, bezug=-1)
+        assert _fahrten(g) == [40]
+        assert (_zahl(hass, "befehl_position_helfer"), _zahl(hass, "ausgangsposition_helfer")) == (40, 70)
+
+    @pytest.mark.parametrize("aus", [
+        {"zustand": "closing"}, {"zustand": "unavailable"}, {"pos": None}, {"seit": timedelta(seconds=60)},
+        {"vor": timedelta(seconds=60)},
+        {"pos": 0, "seit": timedelta(seconds=60)}])   # 0 liegt nah an −1, ist aber keine Bestätigung
+    def test_kein_bezug_solange_die_position_unsicher_ist(self, schatten, aus):
+        hass, _, g = _fahre(schatten, 40, **{"pos": 70, "bezug": -1, **aus})
+        assert g == [] and _zahl(hass, "befehl_position_helfer") == -1
+
+    def test_bezug_auch_bei_offenem_fenster(self, schatten):
+        hass, _, g = _fahre(schatten, 40, pos=70, bezug=-1, fenster="on")
+        assert _fahrten(g) == [] and _zahl(hass, "befehl_position_helfer") == 70
+
+    # --- Pause ------------------------------------------------------------------
+    @pytest.mark.parametrize("aus", [{"pause": "on"}, {"automatik": "off"}, {"pause": "on", "automatik": "off"}])
+    def test_pausiert(self, schatten, aus):
+        hass, w, g = _fahre(schatten, 0, pos=100, ausgang=50, **aus)
+        assert g == [("input_number.set_value", B["befehl_position_helfer"], {"value": -1})]
+        assert w["fahrt_grund"] == "pausiert"
+        assert _lauf(schatten, hass)[1] == [], "zweiter Lauf schreibt nichts mehr"
+
+    def test_pause_laesst_sonne_und_modus_laufen(self, schatten):
+        hass = _zimmer(sonne="off", schwelle=(JETZT - _min(10)).timestamp(), aussen="35.0")
+        _ausfuehrung(hass, pause="on")
+        _lauf(schatten, hass)
+        assert (hass.states[B["sonne_helfer"]][0], hass.states[B["modus_warm_helfer"]][0]) == ("on", "on")
+
+    # --- Ausfall ------------------------------------------------------------------
+    @pytest.mark.parametrize("name", ["pause", "automatik", "oeffnungszeit", "befehl_position_helfer",
+                                      "befehl_zeit_helfer", "ausgangsposition_helfer"])
+    @pytest.mark.parametrize("wert", ["unavailable", "unknown", None])
+    @pytest.mark.parametrize("attribute_bleiben", [True, False])
+    def test_ohne_wert_keine_fahrt(self, schatten, name, wert, attribute_bleiben):
+        hass, e = _bereit(0, pos=100)
+        if wert is None:
+            del hass.states[B[name]]
+        else:
+            hass.set(B[name], wert, **(hass.states[B[name]][1] if attribute_bleiben else {}))
+        w, g = _lauf(schatten, hass, **e)
+        assert g == [] and w["fahrt_grund"] == "Helfer ohne Wert"
+
+    @pytest.mark.parametrize("wert", ["unavailable", "unknown", None])
+    def test_sonne_helfer_ohne_wert_keine_fahrt(self, schatten, wert):
+        hass, e = _bereit(0, pos=100)
+        hass.set(B["sonne_helfer"], wert) if wert else hass.states.pop(B["sonne_helfer"])
+        w, g = _lauf(schatten, hass, **e)
+        assert g == [] and w["fahrt_grund"] == "Helfer ohne Wert"
+
+    @pytest.mark.parametrize("attrs", [
+        {"has_date": False, "has_time": True}, {"has_date": True, "has_time": False}])
+    def test_befehl_zeit_braucht_datum_und_uhrzeit(self, schatten, attrs):
+        hass, e = _bereit(0, pos=100)
+        hass.set(B["befehl_zeit_helfer"], "x", timestamp=100.0, hour=0, minute=1, second=40, **attrs)
+        assert _lauf(schatten, hass, **e)[1] == []
+
+    def test_oeffnungszeit_ohne_uhrzeit(self, schatten):
+        hass, e = _bereit(0, pos=100)
+        hass.set(B["oeffnungszeit"], "2026-12-17", has_date=True, has_time=False, timestamp=1.0)
+        assert _lauf(schatten, hass, **e)[0]["fahrt_grund"] == "Helfer ohne Wert"
+
+    @pytest.mark.parametrize(("name", "attrs"), [
+        ("befehl_position_helfer", {"min": 0.0, "max": 100.0, "step": 1.0}),
+        ("befehl_position_helfer", {"min": -1.0, "max": 99.0, "step": 1.0}),
+        ("befehl_position_helfer", {"min": -1.0, "max": 100.0, "step": 5.0}),
+        ("ausgangsposition_helfer", {"min": 1.0, "max": 101.0, "step": 0.1}),
+        ("ausgangsposition_helfer", {"min": 0.0, "max": 100.0, "step": 0.1}),
+        ("ausgangsposition_helfer", {"min": 0.0, "max": 101.0, "step": 1.0})])
+    @pytest.mark.parametrize("automatik", ["on", "off"])
+    def test_helfer_falsch_eingestellt(self, schatten, name, attrs, automatik):
+        """Entschieden 22.12.2026: nicht fahren, nichts schreiben, Grund nennen."""
+        hass, e = _bereit(0, pos=100, automatik=automatik)
+        hass.set(B[name], "50.0", **attrs)
+        w, g = _lauf(schatten, hass, **e)
+        assert g == [] and w["fahrt_grund"] == "Helfer falsch eingestellt"
+
+    @pytest.mark.parametrize("zustand", ["unavailable", "unknown"])
+    def test_rollladen_nicht_verfuegbar(self, schatten, zustand):
+        hass, w, g = _fahre(schatten, 0, pos=100, zustand=zustand)
+        assert g == [] and w["fahrt_grund"] == "Rollladen nicht verfügbar"
+
+    def test_rollladen_ohne_position(self, schatten):
+        assert _fahre(schatten, 0, pos=None, zustand="open", bezug=100)[1]["fahrt_grund"] == "Rollladen nicht verfügbar"
+
+    def test_ohne_sonneneinfall_keine_fahrt(self, schatten):
+        hass, e = _bereit(100, pos=20, bezug=20)
+        hass.set(B["sonneneinfall"], "unavailable")
+        w, g = _lauf(schatten, hass, **e)
+        assert g == [] and w["fahrt_grund"] == "kein Ziel, siehe grund"
+
+    # --- Fenster --------------------------------------------------------------------
+    @pytest.mark.parametrize("fenster", ["on", "unavailable", "unknown"])
+    def test_fenster_offen_oder_ohne_wert(self, schatten, fenster):
+        hass, w, g = _fahre(schatten, 0, pos=100, fenster=fenster)
+        assert g == [] and w["fahrt_grund"] == "Fenster offen"
+        hass.set(B["fensterkontakt"], "off")
+        assert _fahrten(_lauf(schatten, hass, anlass="fenster", x_max=0.1, mindestposition=0)[1]) == [0]
+
+    # --- Öffnen nur zwischen Öffnungszeit und Sonnenuntergang --------------------
+    @pytest.mark.parametrize(("oeffnung", "fahrt"), [((12, 1), []), ((12, 0), [100]), ((7, 0), [100])])
+    def test_oeffnen_ab_der_oeffnungszeit(self, schatten, oeffnung, fahrt):
+        _, w, g = _fahre(schatten, 100, pos=20, bezug=20, oeffnung=oeffnung)
+        assert _fahrten(g) == fahrt and (fahrt or w["fahrt_grund"] == "vor der Öffnungszeit")
+
+    def test_teilweise_oeffnen_vor_der_oeffnungszeit(self, schatten):
+        assert _fahrten(_fahre(schatten, 60, pos=20, bezug=20, oeffnung=(12, 1))[2]) == []
+
+    def test_oeffnungszeit_helfer_mit_datum(self, schatten):
+        """Nur die Uhrzeit zählt, auch wenn der Helfer ein (altes) Datum hat."""
+        hass, e = _bereit(100, pos=20, bezug=20)
+        hass.set(B["oeffnungszeit"], "x", **_zeitpunkt(JETZT.replace(year=2025, hour=12, minute=1).timestamp()))
+        assert _fahrten(_lauf(schatten, hass, **e)[1]) == []
+
+    def test_nach_sonnenuntergang_bleibt_er_stehen(self, schatten):
+        """Nach dem Untergang springt next_setting auf morgen."""
+        _, w, g = _fahre(schatten, 100, pos=20, bezug=20, untergang=timedelta(hours=23, minutes=59))
+        assert g == [] and w["fahrt_grund"] == "nach Sonnenuntergang"
+
+    def test_vor_sonnenaufgang_im_winter_offen(self, schatten):
+        hass = _ausfuehrung(_zimmer(-5, 0, lx=DUNKEL, sonne="off"), pos=0, bezug=0)
+        assert _fahrten(_lauf(schatten, hass)[1]) == [100]
+
+    @pytest.mark.parametrize(("stunde", "fahrt"), [(23, []), (1, [100])])
+    def test_untergang_zaehlt_im_ortsdatum(self, schatten, stunde, fahrt):
+        """UTC+5: Untergang 20:00 Ortszeit = 15:00 UTC. 01:00 Ortszeit ist in UTC noch der Vortag."""
+        tz = timezone(timedelta(hours=5))
+        jetzt = datetime(2026, 7, 10, stunde, 0, tzinfo=tz)
+        ziel = datetime(2026, 7, 11 if stunde == 23 else 10, 20, 0, tzinfo=tz)
+        _, _, g = _fahre(schatten, 100, pos=20, bezug=20, jetzt=jetzt, oeffnung=(0, 30), untergang=ziel - jetzt)
+        assert _fahrten(g) == fahrt
+
+    def test_untergang_nach_mitternacht_utc(self, schatten):
+        """UTC−6: Untergang 20:00 Ortszeit ist in UTC schon 02:00 Uhr am Folgetag."""
+        jetzt = datetime(2026, 7, 10, 12, 0, tzinfo=timezone(timedelta(hours=-6)))
+        assert _fahrten(_fahre(schatten, 100, pos=20, bezug=20, jetzt=jetzt, untergang=timedelta(hours=8))[2]) == [100]
+
+    def test_ohne_next_setting_nicht_oeffnen(self, schatten):
+        hass, e = _bereit(100, pos=20, bezug=20)
+        zustand, attrs = hass.states["sun.sun"]
+        hass.set("sun.sun", zustand, **{k: v for k, v in attrs.items() if k != "next_setting"})
+        assert _lauf(schatten, hass, **e)[1] == []
+
+    @pytest.mark.parametrize("aus", [{"oeffnung": (12, 1)}, {"untergang": timedelta(hours=23)}])
+    def test_schliessen_geht_immer(self, schatten, aus):
+        assert _fahrten(_fahre(schatten, 40, pos=100, **aus)[2]) == [40]
+
+    # --- Erster Lauf -----------------------------------------------------------------
+    def _neu(self, **aus):
+        """Frisch angelegte Helfer: Nummern auf dem Minimum, Zeitpunkte auf 00:00 Uhr heute."""
+        heute = JETZT.replace(hour=0).timestamp()
+        hass, e = _bereit(0, **{"pos": 100, "bezug": -1, "vor": heute, "ausgang": 0, **aus})
+        hass.set(B["schwelle_helfer"], "x", **_zeitpunkt(heute)).set(B["modus_warm_helfer"], "on")
+        hass.seit(B["modus_warm_helfer"], JETZT - LANGE).set(B["temperatur_aussen"], "35.0")   # bliebe sonst warm
+        return hass, e
+
+    @pytest.mark.parametrize("automatik", ["on", "off"])
+    def test_erster_lauf_setzt_alles_auf_keine(self, schatten, automatik):
+        hass, e = self._neu(automatik=automatik)
+        w, g = _lauf(schatten, hass, **e)
+        assert w["fahrt_grund"] == "erster Lauf" and _fahrten(g) == []
+        assert [hass.states[B[n]][0] for n in ("sonne_helfer", "modus_warm_helfer")] == ["off", "off"]
+        assert [hass.fn_state_attr(B[n], "timestamp") for n in ("schwelle_helfer", "befehl_zeit_helfer")] == [0, 0]
+        assert _zahl(hass, "befehl_position_helfer") == -1
+        # Im nächsten Lauf beginnt die Verzögerung von vorn, der erste Lauf kommt nicht wieder.
+        w = _lauf(schatten, hass, **e)[0]
+        assert w["fahrt_grund"] != "erster Lauf" and w["sonne"] is False and w["gekreuzt"] == JETZT.timestamp()
+
+    @pytest.mark.parametrize("aus", [
+        {"bezug": 100}, {"vor": 0}, {"vor": JETZT.replace(hour=0, minute=1).timestamp()},
+        {"vor": JETZT.replace(hour=0, second=1).timestamp()}, {"vor": JETZT.replace(hour=1).timestamp()}])
+    def test_kein_erster_lauf(self, schatten, aus):
+        hass, e = self._neu(**aus)
+        assert _lauf(schatten, hass, **e)[0]["fahrt_grund"] != "erster Lauf"
+
+    def test_kein_erster_lauf_mit_falsch_eingestelltem_helfer(self, schatten):
+        hass, e = self._neu()
+        hass.set(B["ausgangsposition_helfer"], "0.0", min=0.0, max=100.0, step=1.0)
+        assert _lauf(schatten, hass, **e)[0]["fahrt_grund"] == "Helfer falsch eingestellt"
+        assert hass.states[B["modus_warm_helfer"]][0] == "on"
+
+    def test_erster_lauf_wartet_auf_alle_helfer(self, schatten):
+        hass, e = self._neu()
+        hass.set(B["sonne_helfer"], "unavailable")
+        assert _lauf(schatten, hass, **e)[1] == []
+
+    def test_befehl_in_der_zukunft_sperrt_nicht(self, schatten):
+        """Uhr verstellt: sonst stünde die Automatik bis zu diesem Zeitpunkt."""
+        assert _fahrten(_fahre(schatten, 0, pos=100, bezug=100, vor=-timedelta(hours=3))[2]) == [0]
+
+    # --- Ablauf über mehrere Minuten --------------------------------------------------
+    def test_tagesablauf(self, schatten):
+        """Minute für Minute: eine Fahrt je Wechsel, keine Wiederholung, Abstand eingehalten."""
+        hass, e = _bereit(20, pos=100)
+        ende, fahrten = None, []
+        for minute in range(120):
+            hass.jetzt = JETZT + _min(minute)
+            if ende is not None:       # Ende der Fahrt: Position kommt mit dem neuen Zustand
+                hass.set(B["rollladen"], "open", current_position=ende).seit(B["rollladen"], hass.jetzt)
+                ende = None
+            if minute == 5:
+                hass.set(RAUM, "off")          # Ziel 100, erst nach dem Abstand
+            if minute == 60:
+                hass.set(B["fensterkontakt"], "on").set(RAUM, "on")
+            if minute == 75:
+                hass.set(B["fensterkontakt"], "off")
+            if minute == 90:
+                hass.set(B["automatik"], "off")
+            if minute == 91:
+                hass.set(B["automatik"], "on").set(RAUM, "off")
+            for ziel in _fahrten(_lauf(schatten, hass, **e)[1]):
+                fahrten.append((minute, ziel))
+                ende = ziel
+        assert fahrten == [(0, 20), (20, 100), (75, 20), (95, 100)]
+        assert _zahl(hass, "befehl_position_helfer") == _zahl(hass, "ausgangsposition_helfer") == 100
+
+    def test_nicht_ausgefuehrt_wiederholt_nach_dem_abstand(self, schatten):
+        """Zwischenstand bis 7c: ohne Obergrenze, aber nie öfter als alle 20 min."""
+        hass, e = _bereit(20, pos=100)
+        fahrten = []
+        for minute in range(50):
+            hass.jetzt = JETZT + _min(minute)
+            if _fahrten(_lauf(schatten, hass, **e)[1]):
+                fahrten.append(minute)
+            hass.set(B["rollladen"], "open", current_position=100).seit(B["rollladen"], JETZT - LANGE)
+        assert fahrten == [0, 20, 40]

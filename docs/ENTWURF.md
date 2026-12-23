@@ -288,7 +288,11 @@ Ein neuer `input_datetime` steht nicht auf 0, sondern auf 00:00 Uhr des Tages, a
 Der allererste Start wird deshalb an Position −1 und Uhrzeit 00:00:00 des letzten Befehls erkannt, an
 einem beliebigen Tag außer dem 01.01.1970. Der erste Lauf setzt alle Zeitpunkte auf „keine“
 (Zeitstempel 0), Modus kalt und „Sonne“ aus. Steht der Rollladen dann nach der Öffnungszeit über 5 %,
-gilt das Morgen-Öffnen als erfolgt, sonst wird es nachgeholt.
+gilt das Morgen-Öffnen als erfolgt, sonst wird es nachgeholt. Der erste Lauf fährt nicht, auch nicht
+für das Morgen-Öffnen; das übernimmt der nächste.
+
+Minimum, Maximum und Schrittweite der beiden `input_number` prüft der Blueprint. Passen sie nicht, fährt
+er nicht und nennt im Trace „Helfer falsch eingestellt“ (entschieden 22.12.2026).
 
 **Ausfall eines Eingangs** (`unavailable`, `unknown` oder kein brauchbarer Wert)
 
@@ -307,7 +311,8 @@ gilt das Morgen-Öffnen als erfolgt, sonst wird es nachgeholt.
 h > 0 und cos θ > 0 und E ≥ 40 000 lx, mit Verzögerung ein 10 min / aus 30 min.
 Nein → Ziel 100 % (offen). Die Verzögerung gilt nur für die Helligkeit und wird jede Minute aus dem
 Helfer „Schwelle gekreuzt um“ geprüft: Passt E zum Stand von „Sonne“, steht er auf „keine“; weicht E
-erstmals ab, wird er auf jetzt gesetzt. Die Schwelle gilt für alle Regeln, auch für das Tisch-Ziel.
+erstmals ab, wird er auf jetzt gesetzt. Beim HA-Start beginnt eine laufende Verzögerung neu, beim Neuladen
+der Automationen nicht (entschieden 22.12.2026). Die Schwelle gilt für alle Regeln, auch für das Tisch-Ziel.
 cos θ wird wie `sonne_trifft_flaeche` in 4.1 auf vier Stellen gerundet verglichen.
 
 Bei h ≤ 0 oder cos θ ≤ 0 trifft kein Strahl das Glas: p_Fleck = 100 und p_Hitze = 100, auch während
@@ -482,7 +487,8 @@ unbekannt).
 
    „Schließen für den belegten Tisch“ gilt, wenn das Tisch-Ziel allein, als Motorposition, mindestens
    10 % unter der gemeldeten Position liegt. Gefahren wird dann auf das Gesamtziel, auch wenn die
-   Hitze-Regel oder das Boden-Ziel noch tiefer liegt.
+   Hitze-Regel oder das Boden-Ziel noch tiefer liegt. Liegt das Tisch-Ziel selbst bei 0 %, gilt keine
+   Mindeständerung, nur der Abstand von 5 min (entschieden 22.12.2026).
 
 7. `cover.set_cover_position`. Position, Zeitpunkt und Ausgangsposition werden **vor** dem Senden in die
    Helfer geschrieben (ADR-0004).
@@ -502,6 +508,15 @@ HA in 5 min. Keine Eingabe; `trace:` in der Automation hat Vorrang.
 Gebaut wird in vier PRs: 7a Rechnung und Ziel (ohne Fahrt), 7b Fahren am Tag, 7c Handbedienung und
 Fehlversuche, 7d Nachtmodus und Morgen-Öffnen. Neue Pflichteingaben dazwischen sind kein `feat!`, weil
 der Blueprint noch nie veröffentlicht war; ein Release gibt es erst nach 7d.
+
+Voraussetzung für 7b: Keine andere Automation steuert den Rollladen (vom Nutzer bestätigt am 22.12.2026).
+
+Zwischenstand bis 7d (entschieden 22.12.2026): Mit 7b allein überfährt die Automatik eine Verstellung von
+Hand, sobald der Fahrt-Filter es zulässt (der Abstand zählt ab ihrem letzten Befehl, die Fahrt kann also
+sofort kommen), wiederholt einen nicht ausgeführten Befehl nach dem Fahrt-Abstand ohne
+Obergrenze und Meldung und öffnet ab der Öffnungszeit, auch wenn der Nachtmodus noch an ist. „Automatik
+Dachfenster“ bleibt deshalb bis 7d außerhalb von Tests aus, bei Frost immer. Anleitung und README sagen
+das deutlich.
 
 **Eingaben** (alle Zahlen sind Startwerte, im Blueprint einstellbar)
 
@@ -609,6 +624,8 @@ weiter, ergibt sich 63,8 %.
 | 60 → 40 %, 20 min | Fahrt |
 | 60 → 51 %, 5 min, Schließen für den Tisch | keine Fahrt |
 | 60 → 50 %, 4 min, Schließen für den Tisch | keine Fahrt |
+| 6 → 0 %, 5 min, Tisch-Ziel 0 % | Fahrt |
+| 6 → 0 %, 4 min, Tisch-Ziel 0 % | keine Fahrt |
 | 40 → 60 %, 5 min, Öffnen bei belegtem Tisch | keine Fahrt |
 | 99 → 100 %, 30 min, letzter Befehl 100 % bestätigt | nichts senden |
 | 100 → 0 %, Nachtmodus geht an, letzter Befehl 0 % bestätigt, danach von Hand geöffnet | Fahrt |
@@ -1511,12 +1528,15 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
     geht „Sonne“ aus, und der Helfer steht wieder auf 1970.
   - Neustart: Helfer unverändert, Protokoll ohne Fehler, danach wieder ein Lauf je Minute.
   - `trace: stored_traces: 10` in der Automation hat Vorrang vor den 60 aus dem Blueprint.
-  - Für 7b: Keine andere Automation steuert den Rollladen.
 - Beschattung (4.3), offen:
   - Live-Test mit Präsenz (Boden- und Tisch-Ziel): entfiel bei 7a, weil es noch keinen Präsenzsensor
     gibt; nachholen mit dem Arbeitspaket Präsenz.
+  - Live-Test Modus warm und Hitze-Regel im Sommer: kamen bei 7a nicht vor (Dezember, Modus kalt).
   - Präsenz „Raum belegt“ und „Schreibtisch belegt“ aus Präsenz- und Leistungssensor: eigenes
     Arbeitspaket. Blockiert Etappe 7 nicht, beide Eingaben sind optional.
+  - Präsenz nach einem Neustart: Haben eingetragene Präsenzsensoren noch keinen Wert, entfällt ihr Ziel,
+    und der Rollladen kann unnötig öffnen und gleich wieder schließen. Mit dem Arbeitspaket Präsenz lösen:
+    nicht öffnen, solange ein eingetragener Sensor keinen Wert hat.
   - Im Winter eine ganze Fahrt nachmessen: Dauert sie bei Kälte oder schwachem Akku länger als 120 s,
     sieht sie wie ein nicht ausgeführter Befehl aus.
   - Akku im ersten Sommer beobachten (Abschnitt 2).

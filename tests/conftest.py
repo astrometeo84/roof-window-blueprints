@@ -39,11 +39,12 @@ import math
 import re
 import unicodedata
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import yaml
-from jinja2 import Environment, StrictUndefined
+from jinja2 import Environment, StrictUndefined, pass_context
 from jinja2.filters import do_int
 
 REPO = Path(__file__).resolve().parent.parent
@@ -304,6 +305,24 @@ def ha_as_timestamp(value: Any, default: Any = _KEIN_STANDARD) -> Any:
         return default
 
 
+def ha_as_datetime(value: Any, default: Any = _KEIN_STANDARD) -> Any:
+    """``as_datetime`` wie in HA, soweit benutzt: ISO-Text mit Zeitzone → ``datetime``.
+
+    Ohne Standardwert gibt unlesbarer Text ``None``, nur andere Typen sind ein
+    Fehler (``helpers/template/extensions/datetime.py``).
+    """
+    if isinstance(value, datetime):
+        return value
+    try:
+        return datetime.fromisoformat(value)
+    except (ValueError, TypeError):
+        if default is not _KEIN_STANDARD:
+            return default
+        if isinstance(value, str):
+            return None
+        raise ValueError(f"as_datetime got invalid input '{value}' and no default was specified")
+
+
 # Typografische Anführungszeichen, die unidecode zu "'" umschreibt; python-slugify
 # entfernt "'" nach der Umschrift („remove generated quotes“).
 _UMSCHRIFT = {"\u2019": "'", "\u2018": "'", "ß": "ss", "ẞ": "SS"}
@@ -335,6 +354,13 @@ def ha_slugify(text: Any, separator: str = "_") -> str:
 
 def make_env(hass: FakeHass) -> Environment:
     env = Environment(undefined=StrictUndefined)
+
+    # Filter und Tests, die vom Zustand abhängen, brauchen den Kontext: Sonst
+    # rechnet Jinja sie auf festen Werten schon beim Übersetzen aus, und das
+    # Ergebnis steckte im Zwischenspeicher von render().
+    def frisch(funktion: Any) -> Any:
+        return pass_context(lambda _kontext, *args: funktion(*args))
+
     # sin/cos/acos absichtlich OHNE Standardwert (HA kennt einen): acos(x, 0)
     # lieferte außerhalb [-1, 1] still 0 = volle Sonne und verdeckte eine
     # fehlende Begrenzung. Skill sonnengeometrie, Abschnitt 2.
@@ -349,6 +375,7 @@ def make_env(hass: FakeHass) -> Environment:
         "int": ha_int,
         "is_number": ha_is_number,
         "as_timestamp": ha_as_timestamp,
+        "as_datetime": ha_as_datetime,
         "slugify": ha_slugify,
     }
     env.filters.update(mathe)
@@ -362,9 +389,10 @@ def make_env(hass: FakeHass) -> Environment:
         device_attr=hass.fn_device_attr,
         now=lambda: hass.jetzt,
     )
-    env.filters["has_value"] = hass.fn_has_value
-    env.tests["is_state"] = hass.fn_is_state
-    env.tests["has_value"] = hass.fn_has_value
+    env.filters["has_value"] = frisch(hass.fn_has_value)
+    env.filters["as_local"] = frisch(lambda x: x.astimezone(hass.jetzt.tzinfo))
+    env.tests["is_state"] = frisch(hass.fn_is_state)
+    env.tests["has_value"] = frisch(hass.fn_has_value)
     env.tests["is_number"] = ha_is_number
     return env
 
@@ -378,8 +406,17 @@ def native(text: str) -> Any:
         return stripped
 
 
+@lru_cache(maxsize=None)
+def _uebersetzt(template: str) -> Any:
+    """Vorlage nur einmal übersetzen. Der Code hängt nur am Text, nicht am Zustand."""
+    return make_env(FakeHass()).compile(template)
+
+
 def render(template: str, hass: FakeHass, **context: Any) -> Any:
-    return native(make_env(hass).from_string(template).render(**context))
+    env = hass.__dict__.setdefault("_env", None) or make_env(hass)
+    hass._env = env
+    vorlage = env.template_class.from_code(env, _uebersetzt(template), env.make_globals(None))
+    return native(vorlage.render(**context))
 
 
 # --------------------------------------------------------------------------
@@ -391,6 +428,10 @@ def _dienst(hass: FakeHass, dienst: str, entity: str, daten: dict[str, Any]) -> 
     ``last_changed`` ändert sich wie in HA nur, wenn sich der Zustand ändert.
     ``input_datetime`` mit ``timestamp``: Das Attribut ``timestamp`` hat danach
     genau diesen Wert, auch 0 (``components/input_datetime``).
+    ``input_number.set_value`` prüft Minimum und Maximum, nicht die Schrittweite;
+    außerhalb bricht der Lauf ab. ``cover.set_cover_position``: Der Zustand
+    wechselt sofort auf opening/closing, die Position meldet HA erst am Ende der
+    Fahrt (ENTWURF Abschnitt 2); das Ende spielt der Test selbst.
     """
     alt = hass.states[entity][0]
     if dienst in ("input_boolean.turn_on", "input_boolean.turn_off"):
@@ -399,8 +440,22 @@ def _dienst(hass: FakeHass, dienst: str, entity: str, daten: dict[str, Any]) -> 
     elif dienst == "input_datetime.set_datetime":
         assert set(daten) == {"timestamp"}, daten
         ts = float(daten["timestamp"])
-        text = datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-        hass.set(entity, text, **{**hass.states[entity][1], "timestamp": ts})
+        lokal = datetime.fromtimestamp(ts, hass.jetzt.tzinfo)
+        hass.set(entity, lokal.strftime("%Y-%m-%d %H:%M:%S"), **{
+            **hass.states[entity][1], "timestamp": ts,
+            "hour": lokal.hour, "minute": lokal.minute, "second": lokal.second})
+    elif dienst == "input_number.set_value":
+        assert set(daten) == {"value"}, daten
+        attrs = hass.states[entity][1]
+        zahl = float(daten["value"])
+        if not attrs["min"] <= zahl <= attrs["max"]:
+            raise ValueError(f"Invalid value for {entity}: {zahl} (range {attrs['min']} - {attrs['max']})")
+        hass.set(entity, str(zahl), **attrs)
+    elif dienst == "cover.set_cover_position":
+        assert set(daten) == {"position"} and type(daten["position"]) is int, daten
+        assert 0 <= daten["position"] <= 100, daten
+        attrs = hass.states[entity][1]
+        hass.set(entity, "opening" if daten["position"] > attrs["current_position"] else "closing", **attrs)
     else:
         raise NotImplementedError(f"Dienst {dienst}")
     if hass.states[entity][0] != alt:

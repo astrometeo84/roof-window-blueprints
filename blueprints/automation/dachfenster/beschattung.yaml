@@ -8,7 +8,8 @@
 # Die Tests in tests/test_vorlagen.py rendern die Vorlagen unten direkt aus
 # dieser Datei; was hier als Kommentar begründet ist, bitte nicht „aufräumen“.
 #
-# Stand PR 7a: Rechnung und Ziel. Gefahren wird noch nicht.
+# Stand PR 7b: Rechnung, Ziel und Fahren am Tag. Handbedienung, Fehlversuche
+# (7c), Nachtmodus und Morgen-Öffnen (7d) fehlen noch.
 blueprint:
   name: Dachfenster – Beschattung
   description: >-
@@ -17,10 +18,15 @@ blueprint:
     Sonnenfleck am Boden, die **Hitze-Regel** schützt bei Wärme.
 
 
-    **Im Aufbau: Dieser Stand fährt den Rollladen noch nicht.** Er rechnet jede
-    Minute und zeigt das Ergebnis im Trace unter „Geänderte Variablen“
-    (`p_fleck`, `p_hitze`, `ziel`, `p_motor`, `grund`). Weitere
-    Pflichteingaben kommen dazu.
+    **Im Aufbau, noch nicht für den Dauerbetrieb.** Dieser Stand fährt am Tag,
+    erkennt aber keine Handbedienung, wiederholt nicht ausgeführte Befehle ohne
+    Obergrenze und kennt den Nachtmodus nicht. Lass den Schalter „Automatik
+    Dachfenster“ außerhalb von Tests aus, bei Frost immer.
+
+
+    Warum er fährt oder nicht, steht im Trace unter „Geänderte Variablen“
+    (`ziel`, `p_motor`, `grund`, `fahrt_grund`). Weitere Pflichteingaben kommen
+    dazu.
 
 
     Braucht die Sensoren aus „Fläche – Sonneneinfall“ und „Fläche – Helligkeit
@@ -98,10 +104,53 @@ blueprint:
               multiple: true
               filter:
                 - domain: binary_sensor
+    ausfuehrung:
+      name: Rollladen und Fenster
+      icon: mdi:window-shutter
+      input:
+        rollladen:
+          name: Rollladen
+          selector:
+            entity:
+              filter:
+                - domain: cover
+                  supported_features:
+                    - cover.CoverEntityFeature.SET_POSITION
+        fensterkontakt:
+          name: Fensterkontakt
+          description: An = offen. Ist das Fenster offen oder der Kontakt ohne Wert, fährt der Rollladen nicht.
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+                  device_class:
+                    - window
+                    - door
     helfer:
       name: Schalter und Helfer
       icon: mdi:toggle-switch-outline
       input:
+        automatik:
+          name: Schalter „Automatik Dachfenster“
+          description: Aus = keine Fahrt.
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+        pause:
+          name: Pause-Helfer
+          description: Hausweit. An = keine Fahrt.
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+        oeffnungszeit:
+          name: Öffnungszeit
+          description: Hausweit, nur Uhrzeit. Vorher und nach Sonnenuntergang öffnet der Rollladen nicht.
+          selector:
+            entity:
+              filter:
+                - domain: input_datetime
         fleck_regel:
           name: Schalter „Fleck-Regel“
           description: Aus = Schreibtisch und Boden werden nicht beachtet.
@@ -130,6 +179,29 @@ blueprint:
             entity:
               filter:
                 - domain: input_datetime
+        befehl_position_helfer:
+          name: "Helfer „Letzter Befehl: Position“"
+          description: input_number, Minimum −1, Maximum 100, Schrittweite 1. Je Fenster ein eigener.
+          selector:
+            entity:
+              filter:
+                - domain: input_number
+        befehl_zeit_helfer:
+          name: "Helfer „Letzter Befehl: Zeitpunkt“"
+          description: input_datetime mit Datum UND Uhrzeit, je Fenster ein eigener.
+          selector:
+            entity:
+              filter:
+                - domain: input_datetime
+        ausgangsposition_helfer:
+          name: Helfer „Ausgangsposition“
+          description: >-
+            input_number, Minimum 0, Maximum 101, Schrittweite 0,1. Je Fenster
+            ein eigener. Nicht von Hand ändern.
+          selector:
+            entity:
+              filter:
+                - domain: input_number
     fenster:
       name: Maße des Fensters
       icon: mdi:window-closed-variant
@@ -446,6 +518,74 @@ blueprint:
               step: 1
               unit_of_measurement: "%"
               mode: box
+    fahrten:
+      name: Fahrten
+      icon: mdi:swap-vertical
+      collapsed: true
+      input:
+        fahrt_aenderung:
+          name: Mindeständerung
+          description: Kleinere Änderungen fährt er nicht, außer ganz auf und ganz zu.
+          default: 20
+          selector:
+            number:
+              min: 1
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+              mode: box
+        fahrt_abstand:
+          name: Abstand zwischen zwei Fahrten
+          default: 20
+          selector:
+            number:
+              min: 0
+              max: 240
+              step: 1
+              unit_of_measurement: min
+              mode: box
+        tisch_aenderung:
+          name: Schließen für den belegten Tisch, Mindeständerung
+          default: 10
+          selector:
+            number:
+              min: 1
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+              mode: box
+        tisch_abstand:
+          name: Schließen für den belegten Tisch, Abstand
+          default: 5
+          selector:
+            number:
+              min: 0
+              max: 240
+              step: 1
+              unit_of_measurement: min
+              mode: box
+        wartezeit:
+          name: Wartezeit nach einem Befehl, höchstens
+          description: Endet früher, sobald der Rollladen die befohlene Position meldet.
+          default: 120
+          selector:
+            number:
+              min: 30
+              max: 600
+              step: 10
+              unit_of_measurement: s
+              mode: box
+        toleranz:
+          name: Toleranz
+          description: Bis unter dieser Abweichung gilt eine befohlene Position als erreicht.
+          default: 5
+          selector:
+            number:
+              min: 1
+              max: 20
+              step: 1
+              unit_of_measurement: "%"
+              mode: box
 
 mode: queued
 max: 10
@@ -496,6 +636,20 @@ variables:
   winkel_auf: !input winkel_auf
   winkel_zu: !input winkel_zu
   mindestposition: !input mindestposition
+  rollladen: !input rollladen
+  fensterkontakt: !input fensterkontakt
+  automatik: !input automatik
+  pause: !input pause
+  oeffnungszeit: !input oeffnungszeit
+  befehl_position_helfer: !input befehl_position_helfer
+  befehl_zeit_helfer: !input befehl_zeit_helfer
+  ausgangsposition_helfer: !input ausgangsposition_helfer
+  fahrt_aenderung: !input fahrt_aenderung
+  fahrt_abstand: !input fahrt_abstand
+  tisch_aenderung: !input tisch_aenderung
+  tisch_abstand: !input tisch_abstand
+  wartezeit: !input wartezeit
+  toleranz: !input toleranz
 
 # Helligkeit, Einfallswinkel, Sonnenstand und Temperaturen lösen absichtlich
 # nicht aus: Die PV-Leistung ändert sich alle paar Sekunden, und jede Änderung
@@ -524,6 +678,22 @@ triggers:
     id: fleck_regel
     entity_id: !input fleck_regel
     to: null
+  - trigger: state
+    id: fenster
+    entity_id: !input fensterkontakt
+    to: null
+  - trigger: state
+    id: pause
+    entity_id: !input pause
+    to: null
+  - trigger: state
+    id: automatik
+    entity_id: !input automatik
+    to: null
+  # Ohne to:, weil die Position ein Attribut ist.
+  - trigger: state
+    id: rollladen
+    entity_id: !input rollladen
 
 actions:
   # Alles rechnen, der Reihe nach; spätere Variablen sehen die früheren.
@@ -541,6 +711,34 @@ actions:
            and state_attr(schwelle_helfer, 'has_date') is true
            and state_attr(schwelle_helfer, 'has_time') is true
            and is_number(state_attr(schwelle_helfer, 'timestamp')) }}
+      # Ohne Minimum −1 oder Maximum 101 bräche das Schreiben den Lauf ab.
+      fahrhelfer_ok: >-
+        {{ has_value(befehl_position_helfer) and has_value(befehl_zeit_helfer)
+           and has_value(ausgangsposition_helfer)
+           and state_attr(befehl_zeit_helfer, 'has_date') is true
+           and state_attr(befehl_zeit_helfer, 'has_time') is true }}
+      grenzen_ok: >-
+        {{ fahrhelfer_ok
+           and state_attr(befehl_position_helfer, 'min') | float(0) <= -1
+           and state_attr(befehl_position_helfer, 'max') | float(0) >= 100
+           and state_attr(befehl_position_helfer, 'step') | float(9) <= 1
+           and state_attr(ausgangsposition_helfer, 'min') | float(9) <= 0
+           and state_attr(ausgangsposition_helfer, 'max') | float(0) >= 101
+           and state_attr(ausgangsposition_helfer, 'step') | float(9) <= 0.1 }}
+      bezug_alt: >-
+        {{ states(befehl_position_helfer) | float(-1) | round(0) | int }}
+      befehl_zeit_alt: >-
+        {{ state_attr(befehl_zeit_helfer, 'timestamp') | float(0) }}
+      # Neue Helfer stehen auf ihrem Minimum (−1) und auf 00:00 Uhr, nicht auf
+      # 0. Der erste Lauf setzt alle auf „keine“ (ADR-0003). > 0, weil
+      # Zeitstempel 0 in der Zeitzone UTC auch 00:00 Uhr ist.
+      erster_lauf: >-
+        {{ helfer_ok and grenzen_ok and bezug_alt < 0 and befehl_zeit_alt > 0
+           and state_attr(befehl_zeit_helfer, 'hour') == 0
+           and state_attr(befehl_zeit_helfer, 'minute') == 0
+           and state_attr(befehl_zeit_helfer, 'second') == 0 }}
+      # Von Hand ausgeführt hat trigger keine id.
+      ha_start: "{{ (trigger | default({})).get('id') == 'start' }}"
       sonnenstand_ok: >-
         {{ is_number(state_attr('sun.sun', 'elevation'))
            and is_number(state_attr('sun.sun', 'azimuth')) }}
@@ -582,19 +780,28 @@ actions:
 
       # 1. Sonne auf dem Glas? Verzögert wird nur die Helligkeit. gekreuzt =
       # seit wann sie vom Stand „Sonne“ abweicht, 0 = keine Abweichung.
-      # Achtung: 0 ist in Jinja falsch, deshalb mit > 0 vergleichen.
+      # Achtung: 0 ist in Jinja falsch, deshalb mit > 0 vergleichen. Beim
+      # HA-Start beginnt eine laufende Verzögerung neu (ENTWURF 4.3): Was
+      # während des Ausfalls war, weiß niemand. Der Minutentakt kann kurz vor
+      # „start“ kommen; dann verrät last_changed den Neustart. Im Betrieb liegt
+      # es auf dem gespeicherten Zeitpunkt, nach dem Neustart weit dahinter.
       hell: >-
         {{ is_number(states(helligkeit))
            and states(helligkeit) | float(0) >= helligkeit_schwelle | float }}
       sonne_bisher: "{{ is_state(sonne_helfer, 'on') }}"
       gekreuzt_bisher: "{{ state_attr(schwelle_helfer, 'timestamp') | float(0) }}"
       gekreuzt_seit: >-
-        {{ gekreuzt_bisher if 0 < gekreuzt_bisher <= jetzt else jetzt }}
+        {%- set h = states[schwelle_helfer] %}
+        {{ gekreuzt_bisher if 0 < gekreuzt_bisher <= jetzt and not ha_start
+              and h is not none
+              and as_timestamp(h.last_changed) - gekreuzt_bisher < 60
+           else jetzt }}
       sonne: >-
         {%- set minuten = sonne_ein_minuten if hell else sonne_aus_minuten %}
-        {{ hell if jetzt - gekreuzt_seit >= minuten | float * 60
-           else sonne_bisher }}
-      gekreuzt: "{{ 0 if hell == sonne else gekreuzt_seit }}"
+        {{ false if erster_lauf
+           else (hell if jetzt - gekreuzt_seit >= minuten | float * 60
+           else sonne_bisher) }}
+      gekreuzt: "{{ 0 if erster_lauf or hell == sonne else gekreuzt_seit }}"
 
       # 2. Modus. ΔT auf zwei Stellen: 20,1 − 15,1 ergibt in Gleitkomma etwas
       # mehr als 5. last_changed beginnt nach einem Neustart neu, die
@@ -604,7 +811,9 @@ actions:
         {%- set a = states(temperatur_aussen) %}
         {%- set i = states(temperatur_innen) %}
         {%- set h = states[modus_warm_helfer] %}
-        {%- if h is none or not is_number(a) or not is_number(i)
+        {%- if erster_lauf %}
+          {{ false }}
+        {%- elif h is none or not is_number(a) or not is_number(i)
                or jetzt - (as_timestamp(h.last_changed) | int)
                   < modus_minuten | float * 60 %}
           {{ warm_bisher }}
@@ -735,6 +944,18 @@ actions:
         {%- endif %}
       p_motor: >-
         {{ none if p_motor_genau is none else p_motor_genau | round(0) | int }}
+      # Das Tisch-Ziel allein, ebenso umgerechnet: Danach richtet sich, ob die
+      # kürzeren Abstände für den belegten Tisch gelten.
+      p_motor_tisch: >-
+        {%- if ziel is none or not sonne %}
+          {{ none }}
+        {%- elif 0 < fleck.tisch < 100 %}
+          {{ (aufsetzpunkt | float + fleck.tisch / 100
+              * (glas_endpunkt | float - aufsetzpunkt | float))
+             | round(0) | int }}
+        {%- else %}
+          {{ fleck.tisch | int }}
+        {%- endif %}
       # Nur zum Nachsehen im Trace.
       grund: >-
         {%- if not helfer_ok %}Helfer ohne Wert
@@ -744,6 +965,100 @@ actions:
         {%- elif not (sonne and strahl) %}keine Sonne
         {%- elif warm %}warm: Fleck- und Hitze-Regel
         {%- else %}kalt: Fleck-Regel
+        {%- endif %}
+
+  # 6. Ausführung am Tag (ENTWURF 4.3). fahrt_grund nennt den ersten Punkt, der
+  # eine Fahrt verhindert; die Reihenfolge entscheidet nur über die Anzeige.
+  - alias: Fahrt entscheiden
+    variables:
+      steuerung_ok: >-
+        {{ helfer_ok and fahrhelfer_ok and has_value(pause)
+           and has_value(automatik) and has_value(oeffnungszeit)
+           and state_attr(oeffnungszeit, 'has_time') is true }}
+      pausiert: "{{ is_state(pause, 'on') or is_state(automatik, 'off') }}"
+      # Während der Fahrt bleibt current_position beim alten Wert.
+      faehrt: "{{ states(rollladen) in ['opening', 'closing'] }}"
+      position: >-
+        {{ state_attr(rollladen, 'current_position') | round(0) | int
+           if has_value(rollladen)
+              and is_number(state_attr(rollladen, 'current_position'))
+           else none }}
+      # Liegt der Zeitpunkt in der Zukunft (Uhr verstellt), zählt er als lange
+      # her; sonst stünde die Automatik bis dahin.
+      seit_befehl: >-
+        {{ jetzt - (befehl_zeit_alt | int) if befehl_zeit_alt <= jetzt
+           else jetzt }}
+      seit_rollladen: >-
+        {%- set r = states[rollladen] %}
+        {{ 0 if r is none else jetzt - (as_timestamp(r.last_changed) | int) }}
+      # Letzter Befehl ausgeführt? Dann endet die Wartezeit sofort. Sonst gilt
+      # sie ab dem Befehl und ab der Rückkehr des Rollladens (last_changed).
+      bestaetigt: >-
+        {{ bezug_alt >= 0 and position is not none and not faehrt
+           and (position - bezug_alt) | abs < toleranz | float }}
+      wartet: >-
+        {{ not bestaetigt and (seit_befehl < wartezeit | float
+                               or seit_rollladen < wartezeit | float) }}
+      # Nur die Uhrzeit zählt; ein Helfer mit Datum geht auch.
+      nach_oeffnungszeit: >-
+        {{ now().hour * 60 + now().minute
+           >= state_attr(oeffnungszeit, 'hour') | int(24) * 60
+              + state_attr(oeffnungszeit, 'minute') | int(0) }}
+      # next_setting ist Text in UTC und springt beim Untergang auf morgen.
+      # Nicht above_horizon: Im Winter öffnet er auch vor Sonnenaufgang.
+      vor_untergang: >-
+        {%- set u = state_attr('sun.sun', 'next_setting') | as_datetime(none) %}
+        {{ u is not none and (u | as_local).date() == now().date() }}
+      # Schließen für den belegten Tisch. Liegt das Tisch-Ziel selbst bei 0 %,
+      # gilt keine Mindeständerung (sonst bliebe ein Rest von 1 bis 9 % offen).
+      tisch_fahrt: >-
+        {{ position is not none and p_motor_tisch is not none
+           and p_motor_tisch < position
+           and (p_motor_tisch == 0
+                or position - p_motor_tisch >= tisch_aenderung | float) }}
+      genug_aenderung: >-
+        {{ position is not none and p_motor is not none
+           and (p_motor in [0, 100]
+                or (p_motor - position) | abs >= fahrt_aenderung | float) }}
+      fahrt_grund: >-
+        {%- if not steuerung_ok %}Helfer ohne Wert
+        {%- elif not grenzen_ok %}Helfer falsch eingestellt
+        {%- elif erster_lauf %}erster Lauf
+        {%- elif pausiert %}pausiert
+        {%- elif position is none %}Rollladen nicht verfügbar
+        {%- elif faehrt %}Rollladen fährt gerade
+        {%- elif wartet %}wartet auf die Position
+        {%- elif not is_state(fensterkontakt, 'off') %}Fenster offen
+        {%- elif p_motor is none %}kein Ziel, siehe grund
+        {%- elif position == p_motor or (bestaetigt and bezug_alt == p_motor) %}am Ziel
+        {%- elif p_motor > position and not nach_oeffnungszeit %}vor der Öffnungszeit
+        {%- elif p_motor > position and not vor_untergang %}nach Sonnenuntergang
+        {%- elif tisch_fahrt and seit_befehl >= tisch_abstand | float * 60 %}Fahrt
+        {%- elif not (genug_aenderung or tisch_fahrt) %}Änderung zu klein
+        {%- elif genug_aenderung and seit_befehl >= fahrt_abstand | float * 60 %}Fahrt
+        {%- else %}Abstand zur letzten Fahrt
+        {%- endif %}
+      fahren: "{{ fahrt_grund == 'Fahrt' }}"
+      # −1 = kein Bezug: solange eine Pause läuft. Danach wird die erste
+      # sichere Position der Bezug, auch bei offenem Fenster.
+      neuer_bezug: >-
+        {{ bezug_alt < 0 and not erster_lauf and not pausiert
+           and position is not none and not faehrt and not wartet }}
+      bezug: >-
+        {%- if fahren %}{{ p_motor }}
+        {%- elif pausiert %}-1
+        {%- elif neuer_bezug %}{{ position }}
+        {%- else %}{{ bezug_alt }}
+        {%- endif %}
+      befehl_zeit: >-
+        {{ jetzt if fahren else (0 if erster_lauf else befehl_zeit_alt) }}
+      # Beim Senden die Position davor (ADR-0004), nach der Bestätigung der
+      # Befehl. Daran erkennt 7c einen nicht ausgeführten Befehl.
+      ausgang_alt: "{{ states(ausgangsposition_helfer) | float(0) }}"
+      ausgang: >-
+        {%- if fahren or neuer_bezug %}{{ position }}
+        {%- elif bestaetigt and not pausiert %}{{ bezug_alt }}
+        {%- else %}{{ ausgang_alt }}
         {%- endif %}
 
   # Helfer nur schreiben, wenn sich etwas ändert: Bei „Modus warm“ zählt
@@ -774,3 +1089,47 @@ actions:
       - action: "input_boolean.turn_{{ 'on' if warm else 'off' }}"
         target:
           entity_id: !input modus_warm_helfer
+  # Erst die Helfer, dann der Befehl (ADR-0004): Bricht der Lauf beim Senden
+  # ab, wird der Fall trotzdem richtig bewertet. Scheitert ein Helfer, endet
+  # der Lauf hier und es wird nicht gefahren. Geschrieben wird nur, wenn alle
+  # Helfer einen Wert haben und richtig eingestellt sind.
+  - alias: Helfer „Letzter Befehl – Position“
+    if:
+      - condition: template
+        value_template: "{{ steuerung_ok and grenzen_ok and bezug != bezug_alt }}"
+    then:
+      - action: input_number.set_value
+        target:
+          entity_id: !input befehl_position_helfer
+        data:
+          value: "{{ bezug }}"
+  - alias: Helfer „Letzter Befehl – Zeitpunkt“
+    if:
+      - condition: template
+        value_template: "{{ steuerung_ok and grenzen_ok and befehl_zeit != befehl_zeit_alt }}"
+    then:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: !input befehl_zeit_helfer
+        data:
+          timestamp: "{{ befehl_zeit }}"
+  - alias: Helfer „Ausgangsposition“
+    if:
+      - condition: template
+        value_template: "{{ steuerung_ok and grenzen_ok and ausgang != ausgang_alt }}"
+    then:
+      - action: input_number.set_value
+        target:
+          entity_id: !input ausgangsposition_helfer
+        data:
+          value: "{{ ausgang }}"
+  - alias: Rollladen fahren
+    if:
+      - condition: template
+        value_template: "{{ fahren }}"
+    then:
+      - action: cover.set_cover_position
+        target:
+          entity_id: !input rollladen
+        data:
+          position: "{{ p_motor }}"

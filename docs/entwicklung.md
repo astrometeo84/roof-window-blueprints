@@ -73,8 +73,8 @@ Verbindlich ist `docs/ENTWURF.md` 4.4; hier nur, wie der Blueprint es umsetzt.
 
 ## Logik: Beschattung (4.3)
 
-Verbindlich ist `docs/ENTWURF.md` 4.3; hier nur, wie der Blueprint es umsetzt (Stand PR 7a: Rechnung
-und Ziel, keine Fahrt).
+Verbindlich ist `docs/ENTWURF.md` 4.3; hier nur, wie der Blueprint es umsetzt (Stand PR 7b: Rechnung,
+Ziel und Fahren am Tag).
 
 - **Ein Schritt „Rechnen“** mit allen Variablen der Reihe nach, danach je Helfer ein `if`, das nur bei
   einer Änderung schreibt. Oben unter `variables:` stehen nur Eingaben; Zustände liest erst `actions:`,
@@ -89,8 +89,24 @@ und Ziel, keine Fahrt).
 - **ΔT auf zwei Stellen gerundet:** 20,1 − 15,1 ergibt in Gleitkomma mehr als 5.
 - **`ziel` ist `none`**, wenn nicht gerechnet werden kann; `grund` nennt die Ursache. Ein
   `input_datetime` ohne Datum zählt wie ein Helfer ohne Wert.
-- **Noch offen bis 7b:** Der erste Lauf setzt „Schwelle gekreuzt um“ nicht auf „keine“, weil er erst an
-  den Helfern des letzten Befehls erkennbar ist. Folge: höchstens ein Umschalten ohne Verzögerung.
+- **Erster Lauf:** erkannt an Position −1 und Uhrzeit 00:00:00 des letzten Befehls. Der Zeitstempel muss
+  dabei größer als 0 sein, denn in der Zeitzone UTC ist auch 0 (keine) 00:00 Uhr.
+- **Schritt „Fahrt entscheiden“:** `fahrt_grund` geht die Hindernisse in der Reihenfolge aus ENTWURF durch
+  und nennt das erste; nur bei „Fahrt“ wird gesendet. Danach schreibt je ein `if` Position, Zeitpunkt und
+  Ausgangsposition, der letzte Schritt sendet. Scheitert ein Helfer, endet der Lauf vor dem Senden.
+- **Wartezeit:** gilt ab dem Befehl und ab `last_changed` des Rollladens und endet, sobald die Position zum
+  letzten Befehl passt. `last_changed` deckt die Rückkehr aus `unavailable` und den HA-Start ab.
+- **Neustart während einer Verzögerung:** Neuere HA-Versionen hängen die Auslöser kurz vor „start“ ein, der
+  Minutentakt kann also zuerst kommen. Deshalb zählt auch `last_changed` von „Schwelle gekreuzt um“: Liegt
+  es 60 s oder mehr hinter dem gespeicherten Zeitpunkt, war dazwischen ein Neustart.
+- **Bezug:** In der Pause steht der letzte Befehl auf −1. Danach wird die erste sichere Position der Bezug
+  und im selben Lauf darf gefahren werden.
+- **Tisch-Fahrt:** `p_motor_tisch` ist das Tisch-Ziel allein als Motorposition. Es entscheidet nur, ob die
+  kürzeren Abstände gelten; gefahren wird auf `p_motor`.
+- **Nackte Wörter in Vorlagen:** `false` als Text ist in HA keine falsche Aussage, sondern der Text „false“,
+  und der ist wahr. Deshalb `{{ false }}`.
+- **Regel-Eingaben ohne Ersatzwert:** Steht in YAML z. B. bei `fahrt_abstand` keine Zahl, bricht der Lauf ab,
+  bevor er sendet. Das ist so gewollt.
 
 ## Testaufbau
 
@@ -131,7 +147,7 @@ und Ziel, keine Fahrt).
   `tests/fixtures/automations.yaml`.
 - `tests/test_struktur.py`, Beschattung: Schlüssel, Pflicht, Startwerte und Selektoren der Eingaben,
   `mode`, `stored_traces`, `min_version`, oben nur Eingaben, jeder Auslöser genau, kein Warten im
-  Ablauf und (nur PR 7a) keine Fahrt.
+  Ablauf, genau ein Sendeschritt und der zuletzt.
 - `tests/test_deploy.py`: `scripts/ha_deploy.py` ohne Netz.
 - `tests/test_bilder.py`: Jedes Zeichenskript läuft mit `--ziel` in eine temporäre Datei; das
   Ergebnis muss Byte für Byte der eingecheckten SVG unter `docs/bilder/` entsprechen. Die
@@ -157,7 +173,12 @@ und Ziel, keine Fahrt).
   (`last_changed` nur bei einem Wechsel). Jeder andere Schritt ist ein Fehler, kein stilles
   Überspringen. So laufen Tests über mehrere Minuten. `TestBeschattungRechnung` deckt die Eigenheiten
   im Skill `sonnengeometrie` Abschnitt 6 und die Prüfwerte zu Regeln, Modus und Kalibrierung ab;
-  Fahrt-Filter, Handbedienung und Fehlversuche kommen mit 7b bis 7d.
+  `TestBeschattungFahrt` prüft die Ausführung am Tag: Fahrt-Filter, Wartezeit, Bezug, Pause, Ausfall,
+  Fenster, Öffnen am Tag und den ersten Lauf, dazu einen Ablauf Minute für Minute. Der Nachbau lässt die
+  Position nach dem Befehl stehen, bis der Test das Ende der Fahrt meldet (wie das Gateway, ENTWURF 2).
+  Handbedienung, Fehlversuche und Nachtmodus kommen mit 7c und 7d.
+- **Zwischenspeicher:** `render()` übersetzt jede Vorlage nur einmal, das spart fast die ganze Laufzeit.
+  `test_zwischenspeicher_haelt_keine_zustaende_fest` sichert, dass die Werte trotzdem frisch sind.
 - Die CI lässt zusätzlich echtes Home Assistant die Konfiguration prüfen, mit
   `--fail-on-warnings`. Grenze: Schemafehler einer Template-Instanz (z. B. unbekannter
   Schlüssel) verwirft HA, die CI bleibt grün, nur eine Meldung im Log – belegt (Gegenprobe
@@ -341,6 +362,26 @@ geprüft, ob die Tests anschlagen.
 | 7a | Beschattung: Prüfung auf `y_f` entfernt – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_masse_unbrauchbar` |
 | 7a | Beschattung: Helfer trotz Ausfall geschrieben; Helfer jede Minute geschrieben | `test_ausfall_helfer_schreibt_nichts`; `test_ruhe_schreibt_nichts` |
 | 7a | Beschattung: `stored_traces` entfernt; Zustand in den obersten `variables:` gelesen | `test_beschattung_kopf`; `test_beschattung_liest_zustaende_erst_im_ablauf` |
+| 7b | Beschattung: Grenzen des Fahrt-Filters exklusiv (20 %, 10 %, 20 min, 5 min) oder fest statt aus der Eingabe (je einzeln) | `test_filter_beschattung`, `test_filter_tisch`, `test_filter_eingabe_wirkt` |
+| 7b | Beschattung: Tisch-Fahrt nach dem Gesamtziel bzw. nach dem Glasanteil; fährt aufs Tisch-Ziel statt aufs Gesamtziel | `test_tisch_fahrt_haengt_am_tisch_ziel_allein`; `test_tisch_vergleich_in_motorposition` |
+| 7b | Beschattung: Mindeständerung auch bei 0 % und 100 %; langer Tisch-Abstand sperrt die übrige Beschattung | `test_filter_beschattung`, `test_filter_tisch`; `test_belegter_tisch_sperrt_die_uebrige_beschattung_nicht` |
+| 7b | Beschattung: Wartezeit fehlt nach dem Befehl bzw. nach der Rückkehr, endet nie früher, Grenze einschließlich (je einzeln) | `test_wartezeit_nach_befehl`, `test_wartezeit_nach_rueckkehr`, `test_wartezeit_endet_mit_der_bestaetigung` |
+| 7b | Beschattung: `opening`/`closing` nicht beachtet; Bestätigung während der Fahrt oder ohne Betrag; Toleranz einschließlich | `test_faehrt_gerade`; `test_bestaetigung_setzt_die_ausgangsposition` |
+| 7b | Beschattung: Pause-Helfer, Schalter „Automatik“ oder Fenster nicht beachtet; Fenster ohne Wert zählt als zu | `test_pausiert`; `test_fenster_offen_oder_ohne_wert` |
+| 7b | Beschattung: einzelner Eingang ohne Wert erlaubt – bei Öffnungszeit und Zeitpunkt **erst nicht erkannt** (eigener Lauf), Test ergänzt | `test_ohne_wert_keine_fahrt` |
+| 7b | Beschattung: Minimum, Maximum oder Schrittweite der Nummer-Helfer nicht geprüft (je einzeln); Helfer trotzdem geschrieben | `test_helfer_falsch_eingestellt` |
+| 7b | Beschattung: Öffnungszeit oder Untergang nicht beachtet, exklusiv, nur die Stunde; Schließen ebenfalls gesperrt; `above_horizon` statt `next_setting` | `test_oeffnen_ab_der_oeffnungszeit`, `test_nach_sonnenuntergang_bleibt_er_stehen`, `test_schliessen_geht_immer`, `test_vor_sonnenaufgang_im_winter_offen` |
+| 7b | Beschattung: Untergang im UTC-Datum statt im Ortsdatum – **erst nicht erkannt** (eigener Lauf), Test ergänzt | `test_untergang_nach_mitternacht_utc` |
+| 7b | Beschattung: 99 % sendet erneut; bestätigt zählt immer als am Ziel | `test_schon_am_ziel` |
+| 7b | Beschattung: Rollladen steht schon am Ziel, passt aber nicht zum letzten Befehl: sendet trotzdem – **erst nicht erkannt** (eigener Lauf), Test ergänzt | `test_schon_am_ziel` |
+| 7b | Beschattung: Senden vor den Helfern; Ausgangsposition = alter Befehl; Zeitpunkt nicht geschrieben | `test_helfer_stehen_vor_dem_senden`, `test_beschattung_sendet_genau_einmal_und_zuletzt`; `test_ausgangsposition_ist_die_gemeldete_position` |
+| 7b | Beschattung: Bezug bleibt in der Pause; kein neuer Bezug danach; Bezug vor Ablauf der Wartezeit | `test_pausiert`; `test_ohne_bezug_wird_die_position_der_bezug`; `test_kein_bezug_solange_die_position_unsicher_ist` |
+| 7b | Beschattung: erster Lauf nicht oder zu oft erkannt, fährt, lässt Sonne, Schwelle oder Zeitpunkt stehen (je einzeln) | `test_erster_lauf_setzt_alles_auf_keine`, `test_kein_erster_lauf` |
+| 7b | Beschattung: erster Lauf lässt „Modus warm“ an – **erst nicht erkannt** (eigener Lauf), Test nachgeschärft; `false` als Text statt `{{ false }}` | `test_erster_lauf_setzt_alles_auf_keine` |
+| 7b | Beschattung: HA-Start setzt die Verzögerung nicht neu bzw. nur über den Auslöser (Befund `ha-experte`); Neuladen setzt sie neu | `test_ha_start_beginnt_die_verzoegerung_neu`; `test_lauf_vor_dem_start_ausloeser` |
+| 7b | Beschattung: Tisch-Ziel gilt auch ohne Sonne; Tisch-Ziel 0 % oder 100 % wird kalibriert; Bezug −1 zählt bei Position 0 % als bestätigt – **erst nicht geprüft** (Befund `test-manager`), Tests ergänzt | `test_sonne_aus_bei_belegtem_tisch`; `test_tisch_endlagen_ohne_kalibrierung`; `test_kein_bezug_solange_die_position_unsicher_ist` |
+| 7b | Beschattung: Ausgangsposition in der Pause geändert; erster Lauf trotz falsch eingestelltem Helfer; Bruchteile von `last_changed` des Rollladens – **erst nicht geprüft** (Befund `test-manager`), Tests ergänzt | `test_pausiert`; `test_kein_erster_lauf_mit_falsch_eingestelltem_helfer`; `test_wartezeit_mit_bruchteilen_von_sekunden` |
+| 7b | Beschattung: `trigger.id` ohne Schutz („Ausführen“ von Hand); Helfer jede Minute geschrieben | `test_von_hand_ausgefuehrt`; `test_ruhe_schreibt_nichts` |
 
 ## Workflows
 

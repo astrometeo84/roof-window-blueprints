@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import re
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 import yaml
@@ -1365,6 +1366,7 @@ B = {
     "pause": "input_boolean.t_pause", "automatik": "input_boolean.t_automatik",
     "oeffnungszeit": "input_datetime.t_oeffnung", "befehl_position_helfer": "input_number.t_befehl",
     "befehl_zeit_helfer": "input_datetime.t_befehl", "ausgangsposition_helfer": "input_number.t_ausgang",
+    "handpause_helfer": "input_datetime.t_hand",
 }
 RAUM, TISCH = "binary_sensor.t_raum", "binary_sensor.t_tisch"
 # Beispielmaße aus docs/ENTWURF.md 4.3 (äußere Vorgabe).
@@ -1410,10 +1412,19 @@ def _zeitpunkt(ts: float, tz=timezone.utc) -> dict:
             "second": t.second}
 
 
-def _ausfuehrung(hass, pos=100, zustand=None, bezug=100, vor=LANGE, ausgang=None, automatik="on",
-                 pause="off", fenster="off", oeffnung=(7, 0), untergang=timedelta(hours=4), seit=LANGE):
-    """Rollladen, Fenster, Schalter und Helfer des letzten Befehls (``vor`` = Alter des Befehls)."""
+def _ausfuehrung(hass, pos=100, zustand=None, bezug=None, vor=LANGE, ausgang=None, automatik="on",
+                 pause="off", fenster="off", oeffnung=(7, 0), untergang=timedelta(hours=4), seit=LANGE,
+                 hand=None):
+    """Rollladen, Fenster, Schalter und Helfer des letzten Befehls (``vor`` = Alter des Befehls).
+
+    Ohne ``bezug`` steht der Rollladen dort, wohin ihn die Automatik zuletzt gefahren hat.
+    ``hand`` = Alter der Handpause, None = keine.
+    """
     jetzt = hass.jetzt
+    if bezug is None:
+        bezug = 100 if pos is None else pos
+    hass.set(B["handpause_helfer"], "x", **_zeitpunkt(
+        0 if hand is None else (jetzt - hand).timestamp(), jetzt.tzinfo))
     zustand = zustand or ("closed" if pos == 0 else "open")
     hass.set(B["rollladen"], zustand, current_position=pos).seit(B["rollladen"], jetzt - seit)
     hass.set(B["fensterkontakt"], fenster).set(B["pause"], pause).set(B["automatik"], automatik)
@@ -2102,7 +2113,7 @@ def _min(n):
 
 
 class TestBeschattungFahrt:
-    """Baustein 4.3, Schritt 6 „Ausführung“, soweit in PR 7b gebaut."""
+    """Baustein 4.3, Schritt 6 „Ausführung“: Fahren am Tag."""
 
     # --- Fahrt-Filter: Prüfwerte aus ENTWURF 4.3 ----------------------------
     @pytest.mark.parametrize(("pos", "ziel", "vor", "fahrt"), [
@@ -2188,16 +2199,18 @@ class TestBeschattungFahrt:
                              eingaben={**basis, **extra}, pos=pos, bezug=pos, vor=_min(vor))
             assert len(_fahrten(g)) == zahl
 
-    @pytest.mark.parametrize(("pos", "bezug", "ziel", "fahrt"), [
-        (99, 100, 100, []),       # letzter Befehl 100 % bestätigt
-        (95, 100, 100, [100]),    # 5 % Abweichung: nicht mehr bestätigt
-        (96, 100, 100, []),
-        (3, 0, 0, []), (3, 3, 0, [0]),
-        (99, 99, 100, [100]),     # bestätigt, aber anderes Ziel
-        (100, 40, 100, []), (0, 40, 0, []),   # von Hand schon dorthin gestellt
+    @pytest.mark.parametrize(("pos", "bezug", "ziel", "grund"), [
+        (99, 100, 100, "am Ziel"),      # letzter Befehl 100 % bestätigt
+        (95, 100, 100, "Handpause"),    # 5 % Abweichung: nicht mehr bestätigt
+        (96, 100, 100, "am Ziel"),
+        (3, 0, 0, "am Ziel"), (3, 3, 0, "Fahrt"),
+        (99, 99, 100, "Fahrt"),         # bestätigt, aber anderes Ziel
+        (100, 40, 100, "Handpause"), (0, 40, 0, "Handpause"),   # von Hand schon dorthin gestellt
+        (100, -1, 100, "am Ziel"), (0, -1, 0, "am Ziel"),       # ohne Bezug, aber schon dort
     ])
-    def test_schon_am_ziel(self, schatten, pos, bezug, ziel, fahrt):
-        assert _fahrten(_fahre(schatten, ziel, pos=pos, bezug=bezug)[2]) == fahrt
+    def test_schon_am_ziel(self, schatten, pos, bezug, ziel, grund):
+        _, w, g = _fahre(schatten, ziel, pos=pos, bezug=bezug)
+        assert w["fahrt_grund"] == grund and _fahrten(g) == ([ziel] if grund == "Fahrt" else [])
 
     # --- Senden -------------------------------------------------------------
     def test_helfer_stehen_vor_dem_senden(self, schatten):
@@ -2211,8 +2224,8 @@ class TestBeschattungFahrt:
         assert (_zahl(hass, "befehl_position_helfer"), _zahl(hass, "ausgangsposition_helfer")) == (40, 70)
 
     def test_ausgangsposition_ist_die_gemeldete_position(self, schatten):
-        """Nicht der alte Befehl: 40 befohlen, von Hand auf 70 gestellt."""
-        hass, _, gesendet = _fahre(schatten, 0, pos=70, bezug=40)
+        """Nicht der alte Befehl: 72 befohlen, der Rollladen meldet 70."""
+        hass, _, gesendet = _fahre(schatten, 0, pos=70, bezug=72)
         assert _fahrten(gesendet) == [0] and _zahl(hass, "ausgangsposition_helfer") == 70
 
     def test_ruhe_schreibt_nichts(self, schatten):
@@ -2232,8 +2245,8 @@ class TestBeschattungFahrt:
         (119, {}, "wartet"), (120, {}, "Fahrt"), (120, {"wartezeit": 180}, "wartet"), (180, {"wartezeit": 180}, "Fahrt")])
     def test_wartezeit_nach_befehl(self, schatten, sekunden, eingaben, grund):
         """Unbestätigt: Rollladen steht noch auf 100, befohlen war 40, neues Ziel 0."""
-        _, w, g = _fahre(schatten, 0, pos=100, bezug=40, vor=timedelta(seconds=sekunden),
-                         eingaben={"fahrt_abstand": 0, **eingaben})
+        _, w, g = _fahre(schatten, 0, pos=100, bezug=40, ausgang=100, vor=timedelta(seconds=sekunden),
+                         eingaben={"versuch_abstand": 1, **eingaben})
         assert w["fahrt_grund"].startswith(grund) and _fahrten(g) == ([0] if grund == "Fahrt" else [])
 
     def test_wartezeit_endet_mit_der_bestaetigung(self, schatten):
@@ -2243,11 +2256,11 @@ class TestBeschattungFahrt:
     @pytest.mark.parametrize(("sekunden", "fahrt"), [(119, []), (120, [0])])
     def test_wartezeit_nach_rueckkehr(self, schatten, sekunden, fahrt):
         """Gemessen ab last_changed des Rollladens, auch wenn der letzte Befehl lange her ist."""
-        assert _fahrten(_fahre(schatten, 0, pos=100, bezug=40, seit=timedelta(seconds=sekunden))[2]) == fahrt
+        assert _fahrten(_fahre(schatten, 0, pos=100, bezug=40, ausgang=100, seit=timedelta(seconds=sekunden))[2]) == fahrt
 
     def test_wartezeit_mit_bruchteilen_von_sekunden(self, schatten):
         """last_changed hat Bruchteile, der Minutentakt nicht: sonst eine Minute zu spät."""
-        assert _fahrten(_fahre(schatten, 0, pos=100, bezug=40, seit=timedelta(seconds=119.5))[2]) == [0]
+        assert _fahrten(_fahre(schatten, 0, pos=100, bezug=40, ausgang=100, seit=timedelta(seconds=119.5))[2]) == [0]
 
     @pytest.mark.parametrize("zustand", ["opening", "closing"])
     def test_faehrt_gerade(self, schatten, zustand):
@@ -2479,13 +2492,584 @@ class TestBeschattungFahrt:
         assert fahrten == [(0, 20), (20, 100), (75, 20), (95, 100)]
         assert _zahl(hass, "befehl_position_helfer") == _zahl(hass, "ausgangsposition_helfer") == 100
 
-    def test_nicht_ausgefuehrt_wiederholt_nach_dem_abstand(self, schatten):
-        """Zwischenstand bis 7c: ohne Obergrenze, aber nie öfter als alle 20 min."""
-        hass, e = _bereit(20, pos=100)
-        fahrten = []
-        for minute in range(50):
-            hass.jetzt = JETZT + _min(minute)
-            if _fahrten(_lauf(schatten, hass, **e)[1]):
-                fahrten.append(minute)
-            hass.set(B["rollladen"], "open", current_position=100).seit(B["rollladen"], JETZT - LANGE)
-        assert fahrten == [0, 20, 40]
+
+# --------------------------------------------------------------------------
+# 4.3 Beschattung, Handbedienung und Fehlversuche
+# --------------------------------------------------------------------------
+HANDY = "0123456789abcdef0123456789abcdef"
+
+
+def _hand(hass):
+    return hass.fn_state_attr(B["handpause_helfer"], "timestamp")
+
+
+def _vor(hass, dauer):
+    return int((hass.jetzt - dauer).timestamp())
+
+
+def _stelle(hass, pos):
+    """Den Rollladen verstellen wie HA es meldet; gibt den Auslöser mit alter und neuer Position."""
+    eid = B["rollladen"]
+    vorher = hass.zustand(eid)
+    hass.set(eid, "closed" if pos == 0 else "open", current_position=pos)
+    if hass.states[eid][0] != vorher.state:
+        hass.seit(eid, hass.jetzt)
+    return {"id": "rollladen", "from_state": vorher, "to_state": hass.zustand(eid)}
+
+
+def _lauf_mit(bp, hass, ausloeser=None, **eingaben):
+    alle = {**B, **FENSTER, **TISCHMASSE, "raum_belegt": [RAUM], "schreibtisch_belegt": [TISCH], **eingaben}
+    return fuehre_aus(bp, hass, alle, trigger=ausloeser or {"id": "minute"})
+
+
+def _meldungen(gesendet):
+    return [(dienst, d) for dienst, _, d in gesendet if dienst.startswith("notify.")]
+
+
+def _spiele(bp, hass, minuten, ereignis=None, ab=0, **eingaben):
+    """Minute für Minute; der Rollladen führt Befehle nicht aus. (Minute, Position) und Meldungen."""
+    fahrten, meldungen = [], []
+    for minute in range(ab, minuten):
+        hass.jetzt = JETZT + _min(minute)
+        ausloeser = ereignis(minute) if ereignis else None
+        davor, seit = hass.states[B["rollladen"]], hass.geaendert[B["rollladen"]]
+        gesendet = _lauf_mit(bp, hass, ausloeser, **eingaben)[1]
+        hass.states[B["rollladen"]] = davor       # kein opening/closing: nichts angekommen
+        hass.seit(B["rollladen"], seit)
+        fahrten += [(minute, p) for p in _fahrten(gesendet)]
+        meldungen += [(minute, *m) for m in _meldungen(gesendet)]
+    return fahrten, meldungen
+
+
+class TestBeschattungHand:
+    """Baustein 4.3, Schritt 6, Punkt 5: Handbedienung, Handpause, nicht ausgeführte Befehle."""
+
+    # --- Erkennen -----------------------------------------------------------------
+    @pytest.mark.parametrize(("pos", "bezug", "hand"), [
+        (100, 100, False), (96, 100, False), (95, 100, True), (80, 100, True), (79, 100, True), (0, 100, True),
+        (44, 40, False), (45, 40, True), (100, 40, True)])
+    def test_erkennt_abweichung_vom_letzten_befehl(self, schatten, pos, bezug, hand):
+        hass, w, g = _fahre(schatten, 20, pos=pos, bezug=bezug, ausgang=bezug, eingaben={"fahrt_abstand": 240})
+        assert _hand(hass) == (JETZT.timestamp() if hand else 0)
+        assert (w["fahrt_grund"] == "Handpause") is hand
+        if hand:
+            assert _fahrten(g) == [] and _zahl(hass, "befehl_position_helfer") == bezug
+
+    def test_beginn_setzt_die_ausgangsposition_auf_den_befehl(self, schatten):
+        """Sonst sähe ein späteres Zurückstellen wie ein nicht ausgeführter Befehl aus."""
+        hass, _, _ = _fahre(schatten, 100, pos=60, bezug=40, ausgang=100.2)
+        assert _zahl(hass, "ausgangsposition_helfer") == 40
+        hass.jetzt += _min(1)
+        _lauf_mit(schatten, hass, _stelle(hass, 100))
+        assert _hand(hass) == hass.jetzt.timestamp()
+        hass.jetzt += _min(10)
+        w, g = _lauf_mit(schatten, hass)
+        assert w["fahrt_grund"] == "Handpause" and g == []
+
+    def test_toleranz_eingabe_gilt(self, schatten):
+        assert _hand(_fahre(schatten, 100, pos=93, bezug=100, eingaben={"toleranz": 8})[0]) == 0
+        # Kleine Toleranz: 2 % neben dem bestätigten Befehl ist Hand, kein verlorener Befehl.
+        assert _hand(_fahre(schatten, 100, pos=98, bezug=100, eingaben={"toleranz": 1})[0]) > 0
+
+    @pytest.mark.parametrize("aus", [
+        {"zustand": "closing"}, {"zustand": "unavailable"}, {"pos": None, "zustand": "open"},
+        {"seit": timedelta(seconds=119)}, {"vor": timedelta(seconds=119)}])
+    def test_nicht_waehrend_wartezeit_fahrt_oder_ausfall(self, schatten, aus):
+        hass, _, g = _fahre(schatten, 100, **{"pos": 50, "bezug": 100, **aus})
+        assert g == [] and _hand(hass) == 0
+
+    def test_nach_wartezeit_und_rueckkehr(self, schatten):
+        aus = {"seit": timedelta(seconds=120), "vor": timedelta(seconds=120)}
+        assert _hand(_fahre(schatten, 100, pos=50, bezug=100, **aus)[0]) > 0
+
+    def test_auch_bei_offenem_fenster(self, schatten):
+        hass, w, _ = _fahre(schatten, 100, pos=50, bezug=100, fenster="on")
+        assert _hand(hass) > 0 and w["fahrt_grund"] == "Handpause"
+
+    def test_ohne_bezug_keine_handpause(self, schatten):
+        hass, w, _ = _fahre(schatten, 50, pos=50, bezug=-1)
+        assert w["hand_beginn"] is False and _hand(hass) == 0 and _zahl(hass, "befehl_position_helfer") == 50
+
+    @pytest.mark.parametrize("aus", [{"pause": "on"}, {"automatik": "off"}])
+    def test_in_der_pause_beginnt_keine(self, schatten, aus):
+        hass, w, _ = _fahre(schatten, 100, pos=50, bezug=100, **aus)
+        assert w["hand_beginn"] is False and _hand(hass) == 0
+
+    def test_verstellen_in_der_wartezeit_beginnt_noch_keine(self, schatten):
+        """Eine Positionsmeldung kurz nach dem Befehl kann auch die eigene Fahrt sein."""
+        hass, e = _bereit(20, pos=100, bezug=20, ausgang=100, vor=_min(1))
+        _lauf_mit(schatten, hass, _stelle(hass, 60), **e)
+        assert _hand(hass) == 0
+
+    # --- Ende: Höchstdauer der kurzen Pause -----------------------------------------
+    @pytest.mark.parametrize(("pos", "minuten", "eingaben", "ende"), [
+        (80, 119, {}, False), (80, 120, {}, True), (79, 120, {}, False), (79, 290, {}, False),
+        (90, 6, {"handpause_kurz_stunden": 0.1}, True), (90, 5, {"handpause_kurz_stunden": 0.1}, False),
+        (70, 120, {"handpause_lang_ab": 30}, True), (69, 120, {"handpause_lang_ab": 30}, False)])
+    def test_kurze_pause_endet_nach_hoechstdauer(self, schatten, pos, minuten, eingaben, ende):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=pos, bezug=100, hand=_min(minuten))
+        _, g = _lauf_mit(schatten, hass, **eingaben)
+        assert (_hand(hass) == 0) is ende and _fahrten(g) == ([100] if ende else [])
+
+    @pytest.mark.parametrize(("pos", "ende"), [(40, True), (41, False), (60, False)])
+    def test_kurz_oder_lang_auch_nach_oben(self, schatten, pos, ende):
+        """Befohlen 20, von Hand weiter geöffnet."""
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=pos, bezug=20, hand=_min(150))
+        _lauf_mit(schatten, hass)
+        assert (_hand(hass) == 0) is ende
+
+    def test_handpause_haelt_auch_die_tisch_fahrt_auf(self, schatten):
+        hass, e = _bereit(100, tisch="on", pos=100, bezug=60, hand=_min(10))
+        w, g = _lauf_mit(schatten, hass, **e, **_tisch_bei(45))
+        assert w["tisch_fahrt"] is True and w["fahrt_grund"] == "Handpause" and _fahrten(g) == []
+
+    def test_handpause_uebersteht_den_ha_start(self, schatten):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=40, bezug=100, hand=_min(30))
+        w, _ = _lauf_mit(schatten, hass, {"id": "start"})
+        assert _hand(hass) == _vor(hass, _min(30)) and w["fahrt_grund"] == "Handpause"
+
+    # --- Ende: Raum leer --------------------------------------------------------------
+    @pytest.mark.parametrize(("raum_seit", "hand", "eingaben", "ende"), [
+        (30, 60, {}, True), (29, 60, {}, False), (60, 29, {}, False), (60, 30, {}, True),
+        (3, 60, {"raum_leer_minuten": 3}, True), (2, 60, {"raum_leer_minuten": 3}, False)])
+    @pytest.mark.parametrize("pos", [90, 40])
+    def test_endet_wenn_der_raum_leer_ist(self, schatten, pos, raum_seit, hand, eingaben, ende):
+        """Frühestens ab dem Verstellen, für kurze und lange Pause gleich."""
+        hass = _ausfuehrung(_zimmer(), pos=pos, bezug=100, hand=_min(hand)).seit(RAUM, JETZT - _min(raum_seit))
+        _lauf_mit(schatten, hass, **eingaben)
+        assert (_hand(hass) == 0) is ende
+
+    @pytest.mark.parametrize("raum", ["on", "unavailable", "unknown"])
+    def test_raum_belegt_oder_unbekannt_beendet_nicht(self, schatten, raum):
+        hass = _ausfuehrung(_zimmer(raum=raum), pos=40, bezug=100, hand=_min(100)).seit(RAUM, JETZT - LANGE)
+        _lauf_mit(schatten, hass)
+        assert _hand(hass) > 0
+
+    def test_ohne_raumsensor_beendet_leer_nichts(self, schatten):
+        hass = _ausfuehrung(_zimmer(), pos=40, bezug=100, hand=_min(100))
+        _lauf_mit(schatten, hass, raum_belegt=[])
+        assert _hand(hass) > 0
+
+    @pytest.mark.parametrize(("zweiter", "ende"), [(29, False), (30, True)])
+    @pytest.mark.parametrize("reihenfolge", [1, -1])
+    def test_mehrere_raumsensoren_der_letzte_zaehlt(self, schatten, zweiter, ende, reihenfolge):
+        hass = _ausfuehrung(_zimmer(), pos=40, bezug=100, hand=_min(100)).seit(RAUM, JETZT - LANGE)
+        hass.set("binary_sensor.t_raum2", "off").seit("binary_sensor.t_raum2", JETZT - _min(zweiter))
+        _lauf_mit(schatten, hass, raum_belegt=[RAUM, "binary_sensor.t_raum2"][::reihenfolge])
+        assert (_hand(hass) == 0) is ende
+
+    # --- Ende: Öffnungszeit -------------------------------------------------------------
+    @pytest.mark.parametrize(("oeffnung", "hand", "ende"), [
+        ((12, 0), _min(1), True),                         # genau jetzt
+        ((12, 1), timedelta(hours=10), False),            # heute noch nicht, gestern war vor der Handpause
+        ((12, 1), timedelta(hours=24), True),             # seit gestern 12:00, um 12:01 war Öffnungszeit
+        ((12, 1), timedelta(hours=23, minutes=59), False),
+        ((7, 0), timedelta(hours=5), False), ((7, 0), timedelta(hours=5, seconds=1), True)])
+    @pytest.mark.parametrize("pos", [40, 90])
+    def test_endet_spaetestens_zur_oeffnungszeit(self, schatten, pos, oeffnung, hand, ende):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=pos, bezug=100, hand=hand, oeffnung=oeffnung)
+        _lauf_mit(schatten, hass, handpause_kurz_stunden=24)
+        if pos == 90 and hand >= timedelta(hours=24):
+            ende = True
+        assert (_hand(hass) == 0) is ende
+
+    def test_oeffnungszeit_im_ortsdatum(self, schatten):
+        """UTC+5, 01:00 Uhr: Die letzte Öffnungszeit war gestern 07:00 Ortszeit, nicht heute."""
+        tz = timezone(timedelta(hours=5))
+        hass = _zimmer(raum="on")
+        hass.jetzt = datetime(2026, 7, 10, 1, 0, tzinfo=tz)
+        _ausfuehrung(hass, pos=40, bezug=100, hand=timedelta(hours=17))
+        _lauf_mit(schatten, hass)
+        assert _hand(hass) > 0
+        _ausfuehrung(hass, pos=40, bezug=100, hand=timedelta(hours=18, seconds=1))
+        _lauf_mit(schatten, hass)
+        assert _hand(hass) == 0
+        # In UTC ist es noch der Vortag: Öffnungszeit 00:30 war trotzdem gerade eben.
+        _ausfuehrung(hass, pos=40, bezug=100, hand=timedelta(hours=2), oeffnung=(0, 30))
+        _lauf_mit(schatten, hass)
+        assert _hand(hass) == 0
+
+    @pytest.mark.parametrize(("jetzt", "vorher"), [
+        ((2026, 3, 29, 6, 0), 22), ((2026, 10, 25, 6, 0), 24)])     # Tag mit 23 bzw. 25 Stunden
+    def test_oeffnungszeit_ueber_die_zeitumstellung(self, schatten, jetzt, vorher):
+        """Gestern 07:00 Uhr Ortszeit, nicht 24 h vor heute 07:00."""
+        hass = _zimmer(raum="on")
+        hass.jetzt = datetime(*jetzt, tzinfo=ZoneInfo("Europe/Oslo"))
+        for sekunden, ende in [(0, False), (1, True)]:
+            beginn = datetime.fromtimestamp(
+                hass.jetzt.timestamp() - vorher * 3600 - sekunden, timezone.utc).timestamp()
+            _ausfuehrung(hass, pos=40, bezug=100)
+            hass.set(B["handpause_helfer"], "x", **_zeitpunkt(beginn))
+            _lauf_mit(schatten, hass)
+            assert (_hand(hass) == 0) is ende, sekunden
+
+    # --- Ende: zurückgestellt -------------------------------------------------------------
+    @pytest.mark.parametrize(("pos", "ende"), [(96, True), (100, True), (95, False)])
+    def test_zurueckstellen_beendet_sofort_und_behaelt_den_bezug(self, schatten, pos, ende):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=60, bezug=100, hand=_min(1), seit=_min(1))
+        w, g = _lauf_mit(schatten, hass, _stelle(hass, pos))
+        assert (_hand(hass) == 0) is ende and _zahl(hass, "befehl_position_helfer") == 100
+        assert _fahrten(g) == [] and (w["fahrt_grund"] == "am Ziel") is ende
+
+    # --- Neuer Bezug am Ende -------------------------------------------------------------
+    def test_ende_macht_die_position_zum_bezug(self, schatten):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=90, bezug=100, hand=_min(120), fenster="on")
+        _lauf_mit(schatten, hass)
+        assert (_zahl(hass, "befehl_position_helfer"), _zahl(hass, "ausgangsposition_helfer")) == (90, 90)
+        hass.jetzt += _min(1)
+        _lauf_mit(schatten, hass)
+        assert _hand(hass) == 0, "keine neue Handpause"
+
+    def test_ende_mit_fahrt_im_selben_lauf(self, schatten):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=90, bezug=100, hand=_min(120))
+        _, g = _lauf_mit(schatten, hass)
+        assert _fahrten(g) == [100]
+        assert (_zahl(hass, "befehl_position_helfer"), _zahl(hass, "ausgangsposition_helfer")) == (100, 90)
+
+    def test_ohne_bezug_endet_die_handpause(self, schatten):
+        """Kommt nur vor, wenn jemand die Helfer ändert: ohne Bezug gibt es keine Abweichung."""
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=60, bezug=-1, hand=_min(5), fenster="on")
+        _lauf_mit(schatten, hass)
+        assert (_hand(hass), _zahl(hass, "befehl_position_helfer")) == (0, 60)
+
+    def test_kurze_pause_ohne_position_laeuft_weiter(self, schatten):
+        """Ohne Position ist kurz oder lang nicht zu unterscheiden."""
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=None, zustand="unavailable", bezug=100, hand=_min(150))
+        _lauf_mit(schatten, hass)
+        assert _hand(hass) > 0
+
+    @pytest.mark.parametrize("zustand", ["unavailable", "opening"])
+    def test_ende_ohne_sichere_position(self, schatten, zustand):
+        """Erst die erste sichere Position danach ist der Bezug."""
+        hass = _ausfuehrung(_zimmer(), pos=60, bezug=100, hand=_min(60), zustand=zustand).seit(RAUM, JETZT - LANGE)
+        _lauf_mit(schatten, hass)
+        assert (_hand(hass), _zahl(hass, "befehl_position_helfer")) == (0, -1)
+        hass.set(B["rollladen"], "open", current_position=60).seit(B["rollladen"], hass.jetzt)
+        hass.set(B["fensterkontakt"], "on")
+        hass.jetzt += _min(1)
+        _lauf_mit(schatten, hass)
+        assert _zahl(hass, "befehl_position_helfer") == -1
+        hass.jetzt += _min(1)
+        _lauf_mit(schatten, hass)
+        assert (_hand(hass), _zahl(hass, "befehl_position_helfer")) == (0, 60)
+
+    @pytest.mark.parametrize("aus", [{"pause": "on"}, {"automatik": "off"}])
+    def test_pause_beendet_die_handpause(self, schatten, aus):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=40, bezug=100, hand=_min(5), **aus)
+        w, _ = _lauf_mit(schatten, hass)
+        assert (_hand(hass), _zahl(hass, "befehl_position_helfer"), w["fahrt_grund"]) == (0, -1, "pausiert")
+
+    # --- Erneutes Verstellen ----------------------------------------------------------------
+    @pytest.mark.parametrize(("alt", "neu", "neustart"), [
+        (60, 63, True), (60, 57, True), (60, 62, False), (60, 58, False), (60, 60, False)])
+    def test_erneutes_verstellen_startet_die_zeit_neu(self, schatten, alt, neu, neustart):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=alt, bezug=100, hand=_min(30))
+        _lauf_mit(schatten, hass, _stelle(hass, neu))
+        assert _hand(hass) == (JETZT.timestamp() if neustart else _vor(hass, _min(30)))
+
+    def test_erneutes_verstellen_auch_in_der_wartezeit(self, schatten):
+        """Von ganz zu auf 40: Der Zustand wechselt, last_changed ist frisch."""
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=0, bezug=100, hand=_min(30))
+        w, _ = _lauf_mit(schatten, hass, _stelle(hass, 40))
+        assert w["wartet"] is True and _hand(hass) == JETZT.timestamp()
+
+    def test_erneutes_verstellen_vor_dem_ablauf_verlaengert(self, schatten):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=90, bezug=100, hand=_min(120))
+        _lauf_mit(schatten, hass, _stelle(hass, 85))
+        assert _hand(hass) == JETZT.timestamp()
+
+    def test_art_nach_der_neuen_abweichung(self, schatten):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=40, bezug=100, hand=_min(30))
+        _lauf_mit(schatten, hass, _stelle(hass, 90))
+        hass.jetzt += _min(119)
+        _lauf_mit(schatten, hass)
+        assert _hand(hass) > 0
+        hass.jetzt += _min(1)
+        _lauf_mit(schatten, hass)
+        assert _hand(hass) == 0
+
+    @pytest.mark.parametrize("ausloeser", ["minute", "raum"])
+    def test_andere_ausloeser_verlaengern_nicht(self, schatten, ausloeser):
+        """Auch wenn ihr Auslöser alte und neue Zustände mitbringt."""
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=60, bezug=100, hand=_min(30))
+        t = {**_stelle(hass, 40), "id": ausloeser}
+        _lauf_mit(schatten, hass, t)
+        assert _hand(hass) == _vor(hass, _min(30))
+
+    @pytest.mark.parametrize("fehlt", ["from_state", "to_state", "position"])
+    def test_ausloeser_ohne_alte_oder_neue_position(self, schatten, fehlt):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=60, bezug=100, hand=_min(30))
+        t = _stelle(hass, 40)
+        if fehlt == "position":
+            del t["from_state"].attributes["current_position"]
+        else:
+            t[fehlt] = None
+        _lauf_mit(schatten, hass, t)
+        assert _hand(hass) == _vor(hass, _min(30))
+
+    # --- Helfer -------------------------------------------------------------------------------
+    @pytest.mark.parametrize("wert", ["unavailable", "unknown", None])
+    def test_handpause_helfer_ohne_wert(self, schatten, wert):
+        hass, e = _bereit(0, pos=100)
+        if wert is None:
+            del hass.states[B["handpause_helfer"]]
+        else:
+            hass.set(B["handpause_helfer"], wert, **_zeitpunkt(0))
+        w, g = _lauf(schatten, hass, **e)
+        assert g == [] and w["fahrt_grund"] == "Helfer ohne Wert"
+
+    @pytest.mark.parametrize("feld", ["has_date", "has_time"])
+    def test_handpause_helfer_braucht_datum_und_uhrzeit(self, schatten, feld):
+        hass, e = _bereit(0, pos=100)
+        hass.set(B["handpause_helfer"], "x", **{**_zeitpunkt(0), feld: False})
+        assert _lauf(schatten, hass, **e)[0]["fahrt_grund"] == "Helfer ohne Wert"
+
+    def test_erster_lauf_setzt_auch_die_handpause(self, schatten):
+        heute = JETZT.replace(hour=0)
+        hass, e = _bereit(0, pos=100, bezug=-1, vor=heute.timestamp(), ausgang=0, hand=JETZT - heute)
+        assert _lauf(schatten, hass, **e)[0]["fahrt_grund"] == "erster Lauf" and _hand(hass) == 0
+
+    @pytest.mark.parametrize("automatik", ["on", "off"])
+    def test_neuer_helfer_in_bestehender_einrichtung(self, schatten, automatik):
+        """Neu angelegt steht er auf heute 00:00: keine Handpause daraus machen."""
+        hass, e = _bereit(100, pos=100, bezug=100, automatik=automatik, hand=timedelta(hours=12))
+        _lauf(schatten, hass, **e)
+        assert _hand(hass) == 0
+
+    def test_zeitpunkt_in_der_zukunft_beginnt_neu(self, schatten):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=40, bezug=100, hand=-timedelta(days=3))
+        _lauf_mit(schatten, hass)
+        assert _hand(hass) == JETZT.timestamp()
+
+    def test_ruhe_in_der_handpause_schreibt_nichts(self, schatten):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=40, bezug=100, hand=_min(30))
+        assert _lauf_mit(schatten, hass)[1] == []
+
+    # --- Nicht ausgeführt -------------------------------------------------------------------------
+    @pytest.mark.parametrize(("pos", "art"), [
+        (100, "verloren"), (98, "verloren"), (97, "hand"), (70, "hand"), (44, "fertig")])
+    def test_nicht_ausgefuehrt_oder_hand(self, schatten, pos, art):
+        """Befohlen 40 aus 100, Wartezeit um."""
+        hass, w, g = _fahre(schatten, 40, pos=pos, bezug=40, ausgang=100, vor=_min(3))
+        assert w["nicht_ausgefuehrt"] is (art == "verloren") and (_hand(hass) > 0) is (art == "hand")
+        assert _fahrten(g) == [] and (w["fahrt_grund"] == "neuer Versuch wartet") is (art == "verloren")
+
+    @pytest.mark.parametrize("aus", [
+        {"pos": 98, "bezug": 100, "ausgang": 98},                        # unter 5 %: gilt als ausgeführt
+        {"pos": 100, "bezug": 40, "ausgang": 100, "hand": _min(5)}])     # Handpause geht vor
+    def test_nicht_verloren_wenn_bestaetigt_oder_handpause(self, schatten, aus):
+        w = _fahre(schatten, 100, vor=_min(6), **aus)[1]
+        assert w["nicht_ausgefuehrt"] is False
+
+    def test_nicht_ausgefuehrt_beim_oeffnen(self, schatten):
+        w = _fahre(schatten, 100, pos=22, bezug=100, ausgang=20, vor=_min(3))[1]
+        assert w["nicht_ausgefuehrt"] is True
+
+    @pytest.mark.parametrize(("sekunden", "eingaben", "fahrt"), [
+        (299, {}, []), (300, {}, [40]), (120, {"versuch_abstand": 2}, [40]), (300, {"versuch_abstand": 6}, [])])
+    def test_neuer_versuch_nach_versuch_abstand(self, schatten, sekunden, eingaben, fahrt):
+        """Der Fahrt-Abstand (20 min) gilt dafür nicht."""
+        hass, _, g = _fahre(schatten, 40, pos=100, bezug=40, ausgang=100, vor=timedelta(seconds=sekunden),
+                            eingaben=eingaben)
+        assert _fahrten(g) == fahrt and _zahl(hass, "ausgangsposition_helfer") == (100.1 if fahrt else 100)
+
+    def test_neuer_versuch_auch_fuer_den_tisch(self, schatten):
+        hass, e = _bereit(100, tisch="on", pos=60, bezug=45, ausgang=60, vor=_min(6))
+        assert _fahrten(_lauf(schatten, hass, **e, **_tisch_bei(45), tisch_abstand=30)[1]) == [45]
+
+    def test_versuch_abstand_gilt_auch_wenn_der_tisch_abstand_kuerzer_ist(self, schatten):
+        hass, e = _bereit(100, tisch="on", pos=60, bezug=45, ausgang=60, vor=_min(6))
+        w, g = _lauf(schatten, hass, **e, **_tisch_bei(45), tisch_abstand=5, versuch_abstand=10)
+        assert _fahrten(g) == [] and w["fahrt_grund"] == "neuer Versuch wartet"
+
+    @pytest.mark.parametrize(("ziel", "grund"), [(85, "Änderung zu klein"), (100, "am Ziel"), (60, "Fahrt")])
+    def test_neuer_versuch_auf_das_aktuelle_ziel(self, schatten, ziel, grund):
+        """Die Mindeständerung gilt weiter; ohne Fahrt bleibt der Zähler stehen."""
+        hass, w, g = _fahre(schatten, ziel, pos=100, bezug=40, ausgang=100.1, vor=_min(6))
+        assert w["fahrt_grund"] == grund and _fahrten(g) == ([ziel] if grund == "Fahrt" else [])
+        assert _zahl(hass, "ausgangsposition_helfer") == (100.2 if grund == "Fahrt" else 100.1)
+
+    def test_neuer_versuch_oeffnet_nicht_vor_der_oeffnungszeit(self, schatten):
+        w = _fahre(schatten, 100, pos=20, bezug=100, ausgang=20, vor=_min(6), oeffnung=(12, 1))[1]
+        assert w["fahrt_grund"] == "vor der Öffnungszeit"
+
+    def test_neuer_versuch_oeffnet_nicht_nach_sonnenuntergang(self, schatten):
+        w = _fahre(schatten, 100, pos=20, bezug=100, ausgang=20, vor=_min(6), untergang=timedelta(hours=20))[1]
+        assert w["fahrt_grund"] == "nach Sonnenuntergang"
+
+    def test_neuer_versuch_nicht_bei_offenem_fenster(self, schatten):
+        hass, w, g = _fahre(schatten, 20, pos=100, bezug=20, ausgang=100, vor=_min(6), fenster="on")
+        assert w["fahrt_grund"] == "Fenster offen" and _fahrten(g) == []
+        assert _zahl(hass, "ausgangsposition_helfer") == 100
+
+    def test_ausgangsposition_bleibt_die_des_ersten_versuchs(self, schatten):
+        """Sonst wanderte sie bei jedem Versuch um bis zu 2 % mit."""
+        hass, _, g = _fahre(schatten, 40, pos=98, bezug=40, ausgang=100, vor=_min(6))
+        assert _fahrten(g) == [40] and _zahl(hass, "ausgangsposition_helfer") == 100.1
+
+    def test_ausgefuehrter_befehl_setzt_den_zaehler_zurueck(self, schatten):
+        hass, _, _ = _fahre(schatten, 40, pos=40, bezug=40, ausgang=100.2, vor=_min(1))
+        assert _zahl(hass, "ausgangsposition_helfer") == 40
+
+    # --- Stopp und Meldung ---------------------------------------------------------------------------
+    def _klemmt(self, **aus):
+        hass, e = _bereit(20, pos=100, **aus)
+        hass.geraet(HANDY, name="Pixel 1", name_by_user="Mein Handy")
+        return hass, e
+
+    def test_drei_versuche_dann_stopp_und_eine_meldung(self, schatten):
+        hass, e = self._klemmt()
+        fahrten, meldungen = _spiele(schatten, hass, 200, empfaenger=[HANDY], **e)
+        assert fahrten == [(0, 20), (5, 20), (10, 20)]
+        assert meldungen == [(12, "notify.mobile_app_pixel_1", {
+            "title": "🪟 Rollladen reagiert nicht",
+            "message": "Der Rollladen am Dachfenster hat 3 Befehle nicht ausgeführt. Die Automatik versucht es "
+                       "ab der nächsten Öffnungszeit wieder oder sobald er sich bewegt.",
+            "data": {"tag": "cover_t_rollladen", "priority": "high", "ttl": 0,
+                     "push": {"interruption-level": "time-sensitive"}}})]
+        assert _zahl(hass, "ausgangsposition_helfer") == 100.3 and _hand(hass) == 0
+
+    @pytest.mark.parametrize("empfaenger", [[], "", None, "ohne"])
+    def test_stopp_auch_ohne_empfaenger(self, schatten, empfaenger):
+        """Optional (entschieden 30.12.2026): keine Meldung, aber derselbe Stopp und Grund."""
+        hass, e = self._klemmt()
+        if empfaenger != "ohne":
+            e = {**e, "empfaenger": empfaenger}
+        fahrten, meldungen = _spiele(schatten, hass, 60, **e)
+        assert fahrten == [(0, 20), (5, 20), (10, 20)] and meldungen == []
+        assert _zahl(hass, "ausgangsposition_helfer") == 100.3
+        assert _lauf_mit(schatten, hass, **e)[0]["fahrt_grund"] == "Stopp nach 3 Versuchen"
+
+    @pytest.mark.parametrize(("pos", "bezug", "ziel"), [(100, 20, 0), (100, 20, 60), (20, 100, 100), (60, 100, 0)])
+    @pytest.mark.parametrize("anlass", ["minute", "start"])
+    def test_stopp_gilt_fuer_jedes_ziel(self, schatten, pos, bezug, ziel, anlass):
+        """Auch bei anderem Ziel, beim Öffnen und nach einem Neustart von HA."""
+        hass, w, g = _fahre(schatten, ziel, pos=pos, bezug=bezug, ausgang=pos + 0.3, anlass=anlass)
+        assert w["fahrt_grund"] == "Stopp nach 3 Versuchen" and _fahrten(g) == []
+        assert _zahl(hass, "ausgangsposition_helfer") == pos + 0.3
+
+    def test_stopp_und_meldung_auch_bei_offenem_fenster(self, schatten):
+        """Der dritte Versuch ist gesendet und gescheitert; das Fenster ändert daran nichts."""
+        hass, e = self._klemmt(bezug=20, ausgang=100.2, vor=_min(2), fenster="on")
+        _, g = _lauf_mit(schatten, hass, empfaenger=[HANDY], **e)
+        assert len(_meldungen(g)) == 1 and _zahl(hass, "ausgangsposition_helfer") == 100.3
+
+    def test_mehrere_empfaenger_unbekannte_uebersprungen(self, schatten):
+        hass, e = self._klemmt()
+        hass.geraet("zwei", name="Tablet")
+        _, meldungen = _spiele(schatten, hass, 20, empfaenger=[HANDY, "gibt_es_nicht", "zwei"], **e)
+        assert [m[1] for m in meldungen] == ["notify.mobile_app_pixel_1", "notify.mobile_app_tablet"]
+        hass, e = self._klemmt()
+        assert len(_spiele(schatten, hass, 20, empfaenger=HANDY, **e)[1]) == 1, "einzelner Text"
+
+    def test_zaehler_steht_vor_der_meldung(self, schatten):
+        """Scheitert die Meldung, kommt keine zweite."""
+        hass, e = self._klemmt(bezug=20, ausgang=100.2, vor=_min(2))
+        w, g = _lauf_mit(schatten, hass, empfaenger=[HANDY], **e)
+        assert w["fahrt_grund"] == "Stopp nach 3 Versuchen"
+        assert [d for d, _, _ in g] == ["input_number.set_value", "notify.mobile_app_pixel_1"]
+
+    @pytest.mark.parametrize("name", ["pause", "handpause_helfer"])
+    def test_kein_stopp_und_keine_meldung_ohne_helfer(self, schatten, name):
+        hass, e = self._klemmt(bezug=20, ausgang=100.2, vor=_min(2))
+        hass.set(B[name], "unavailable")
+        assert _lauf_mit(schatten, hass, empfaenger=[HANDY], **e)[1] == []
+
+    @pytest.mark.parametrize(("pos", "ausgang"), [(40, 100), (100, 100.2)])
+    @pytest.mark.parametrize("wie", ["ohne Wert", "falsch eingestellt"])
+    def test_mit_unbrauchbarem_helfer_weder_handpause_noch_stopp(self, schatten, pos, ausgang, wie):
+        """Sonst käme die Meldung jede Minute, weil der Zähler nicht gespeichert wird."""
+        hass, e = _bereit(20, pos=pos, bezug=20, ausgang=ausgang, vor=_min(6))
+        hass.geraet(HANDY, name="Pixel 1")
+        if wie == "ohne Wert":
+            hass.set(B["automatik"], "unavailable")
+        else:
+            hass.set(B["ausgangsposition_helfer"], str(float(ausgang)), min=0.0, max=101.0, step=1.0)
+        assert _lauf_mit(schatten, hass, empfaenger=[HANDY], **e)[1] == []
+
+    @pytest.mark.parametrize("aus", [{"pause": "on"}, {"automatik": "off"}, {"zustand": "closing"}])
+    def test_keine_meldung_in_pause_oder_fahrt(self, schatten, aus):
+        hass, e = self._klemmt(bezug=20, ausgang=100.2, vor=_min(3), seit=_min(3), **aus)
+        w, g = _lauf_mit(schatten, hass, empfaenger=[HANDY], **e)
+        assert _meldungen(g) == [] and w["nicht_ausgefuehrt"] is False
+
+    def test_nicht_verfuegbar_wird_nicht_gezaehlt(self, schatten):
+        hass, e = self._klemmt(bezug=20, ausgang=100.2, vor=_min(1))
+
+        def ereignis(minute):
+            if minute == 0:
+                hass.set(B["rollladen"], "unavailable")
+            if minute == 30:
+                hass.set(B["rollladen"], "open", current_position=100).seit(B["rollladen"], hass.jetzt)
+        fahrten, meldungen = _spiele(schatten, hass, 60, ereignis, empfaenger=[HANDY], **e)
+        assert fahrten == [] and [m[0] for m in meldungen] == [32], "erst nach der Wartezeit ab der Rückkehr"
+
+    def test_rueckkehr_an_derselben_position_gibt_nicht_frei(self, schatten):
+        hass, e = self._klemmt(bezug=20, ausgang=100.3, vor=_min(30))
+
+        def ereignis(minute):
+            if minute == 5:
+                hass.set(B["rollladen"], "unavailable")
+            if minute == 10:
+                hass.set(B["rollladen"], "open", current_position=100).seit(B["rollladen"], hass.jetzt)
+        assert _spiele(schatten, hass, 60, ereignis, empfaenger=[HANDY], **e) == ([], [])
+
+    @pytest.mark.parametrize(("pos", "ausgang", "hand"), [
+        (98, 100.3, False), (97, 20, True), (60, 20, True), (22, 20, False)])
+    def test_andere_position_gibt_frei(self, schatten, pos, ausgang, hand):
+        """Danach wie jede Position bewertet: ausgeführt oder Hand. Zähler wieder 0."""
+        hass, e = self._klemmt(bezug=20, ausgang=100.3, vor=_min(30))
+        _lauf_mit(schatten, hass, _stelle(hass, pos), **e)
+        assert _zahl(hass, "ausgangsposition_helfer") == ausgang and (_hand(hass) > 0) is hand
+
+    @pytest.mark.parametrize("schalter", ["pause", "automatik"])
+    def test_ende_einer_pause_gibt_frei(self, schatten, schalter):
+        hass, e = self._klemmt(bezug=20, ausgang=100.3, vor=_min(30))
+        hass.set(B[schalter], "on" if schalter == "pause" else "off")
+        _lauf_mit(schatten, hass, **e)
+        hass.set(B[schalter], "off" if schalter == "pause" else "on")
+        hass.jetzt += _min(1)
+        w, g = _lauf_mit(schatten, hass, **e)
+        assert _fahrten(g) == [20] and _zahl(hass, "ausgangsposition_helfer") == 100
+
+    def test_oeffnungszeit_gibt_frei_mit_drei_neuen_versuchen(self, schatten):
+        hass, e = self._klemmt(oeffnung=(13, 0))
+        fahrten, meldungen = _spiele(schatten, hass, 200, empfaenger=[HANDY], **e)
+        assert [m for m, _ in fahrten] == [0, 5, 10, 60, 65, 70]
+        assert [m[0] for m in meldungen] == [12, 72]
+
+    def test_oeffnungszeit_gibt_auch_ohne_position_frei(self, schatten):
+        """Zur Öffnungszeit nicht verfügbar: Die erste Position danach ist der Bezug."""
+        hass, e = self._klemmt(bezug=20, ausgang=100.3, vor=timedelta(hours=6), zustand="unavailable")
+        _lauf_mit(schatten, hass, **e)
+        assert _zahl(hass, "befehl_position_helfer") == -1
+        hass.set(B["rollladen"], "open", current_position=100).seit(B["rollladen"], hass.jetzt)
+        hass.jetzt += _min(2)
+        assert _fahrten(_lauf_mit(schatten, hass, **e)[1]) == [20]
+        assert _zahl(hass, "ausgangsposition_helfer") == 100
+
+    def test_oeffnungszeit_laesst_laufende_versuche_weiterzaehlen(self, schatten):
+        """Frei wird nur der Stopp; ein Zähler unter 3 bleibt."""
+        hass, e = self._klemmt(oeffnung=(12, 7))
+        fahrten, meldungen = _spiele(schatten, hass, 60, empfaenger=[HANDY], **e)
+        assert [m for m, _ in fahrten] == [0, 5, 10] and [m[0] for m in meldungen] == [12]
+
+    # --- Ganze Abläufe -------------------------------------------------------------------------------
+    def test_ablauf_hand_kurz_dann_uebernimmt_die_automatik(self, schatten):
+        hass, e = _bereit(20, pos=20)
+
+        def ereignis(minute):
+            if minute == 10:
+                return _stelle(hass, 35)
+            if minute == 40:
+                return _stelle(hass, 30)
+            return None
+        fahrten, _ = _spiele(schatten, hass, 170, ereignis, fahrt_aenderung=10, **e)
+        assert fahrten[0] == (160, 20), "2 h ab dem zweiten Verstellen"
+
+    def test_ablauf_automatik_aus_an_uebernimmt_sofort(self, schatten):
+        hass, e = _bereit(20, pos=60, bezug=20, hand=_min(5))
+        hass.set(B["automatik"], "off")
+        _lauf_mit(schatten, hass, **e)
+        hass.set(B["automatik"], "on")
+        assert _fahrten(_lauf_mit(schatten, hass, **e)[1]) == [20]

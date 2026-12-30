@@ -546,7 +546,7 @@
 <rect x="241.4" y="1241" width="8" height="8" rx="4" fill="#5CB85C" stroke="none" stroke-width="0"/>
 <text x="254.4" y="1245" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="11.5" fill="#555555" text-anchor="start" dominant-baseline="central" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round" paint-order="stroke">nicht ausgeführt, neu nach 5 min,</text>
 <rect x="241.4" y="1259" width="8" height="8" rx="4" fill="#5CB85C" stroke="none" stroke-width="0"/>
-<text x="254.4" y="1263" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="11.5" fill="#555555" text-anchor="start" dominant-baseline="central" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round" paint-order="stroke">nach 3 Versuchen Stopp und Meldung</text>
+<text x="254.4" y="1263" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="11.5" fill="#555555" text-anchor="start" dominant-baseline="central" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round" paint-order="stroke">nach 3 Versuchen Stopp, Meldung optional</text>
 <rect x="615.5" y="1187" width="8" height="8" rx="4" fill="#5CB85C" stroke="none" stroke-width="0"/>
 <text x="628.5" y="1191" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="11.5" fill="#555555" text-anchor="start" dominant-baseline="central" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Werte einstellbar</text>
 <circle cx="998.9" cy="1153" r="4" fill="#FFFFFF" stroke="#9E9E9E" stroke-width="2"/>
@@ -562,7 +562,7 @@
 <rect x="565.5" y="1305" width="8" height="8" rx="4" fill="#5CB85C" stroke="none" stroke-width="0"/>
 <text x="578.5" y="1309" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="11.5" fill="#555555" text-anchor="start" dominant-baseline="central" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round" paint-order="stroke">danach ist die aktuelle Position der neue Bezug</text>
 <rect x="24" y="54" width="703.2" height="52" rx="5" fill="#FFFFFF" stroke="#999999" stroke-width="1"/>
-<text x="36" y="70.5" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start" dominant-baseline="central">Beschattung Dachfenster – Entscheidungsbaum (ENTWURF 4.3) · Stand 22.12.2026</text>
+<text x="36" y="70.5" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start" dominant-baseline="central">Beschattung Dachfenster – Entscheidungsbaum (ENTWURF 4.3) · Stand 30.12.2026</text>
 <text x="36" y="89.5" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="13" fill="#444444" text-anchor="start" dominant-baseline="central">oben: Prüfung, Modus, Regeln und Ziel · unten: Pause, Verfügbarkeit, Fenster, Tag und Nacht, Handbedienung, Fahrt</text>
 <rect x="1355.8" y="54" width="587.2" height="52" rx="5" fill="#FFFFFF" stroke="#999999" stroke-width="1"/>
 <text x="1367.8" y="70.5" font-family="Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif" font-size="13" font-weight="bold" fill="#444444" text-anchor="start" dominant-baseline="central">Legende</text>

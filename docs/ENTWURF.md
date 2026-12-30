@@ -455,8 +455,9 @@ unbekannt).
 
    **Nicht ausgeführt** (ADR-0004): Steht der Rollladen nach der Wartezeit unbestätigt noch an der
    Ausgangsposition (höchstens 2 % Abweichung), ist das keine Handbedienung. Neuer Versuch frühestens 5
-   min nach dem letzten; dafür gelten die Abstände aus Schritt 6 nicht. Sonst entscheidet die Abweichung
-   (Liste unten).
+   min nach dem letzten, auf das dann gültige Ziel. Diese Zeit ersetzt den Abstand aus Schritt 6, die
+   Mindeständerung gilt weiter. Ist gerade keine Fahrt nötig oder erlaubt, wird nichts gesendet, und der
+   Zähler bleibt stehen. Sonst entscheidet die Abweichung (Liste unten).
 
    **Obergrenze** (entschieden 22.12.2026; die 3 ist fest, keine Eingabe): Nach 3 erfolglosen Versuchen
    hintereinander, der erste Befehl mitgezählt, sendet die Automatik nichts mehr, auch nicht für
@@ -468,9 +469,13 @@ unbekannt).
    dann wie üblich bewertet wird) oder ab der nächsten Öffnungszeit; danach zählt sie wieder ab 0. Die
    Rückkehr aus `unavailable` mit unveränderter Position genügt nicht. Auch das Ende einer Pause gibt
    frei: Der Bezug beginnt neu, der Zähler steht auf 0. Solange der Rollladen nicht verfügbar ist, wird
-   weder gesendet noch gezählt.
+   weder gesendet noch gezählt. Die Ausgangsposition bleibt über alle Versuche die des ersten. Gibt die
+   Öffnungszeit frei, beginnt auch der Bezug neu, damit wieder drei Versuche möglich sind. Der Stopp wird
+   vor der Meldung gespeichert: Schlägt sie fehl, kommt keine zweite.
 
-   **Meldung:** Empfänger, Dienstaufruf und Grenzfälle wie in 4.4 (Geräteauswahl). Titel
+   **Meldung:** Empfänger, Dienstaufruf und Grenzfälle wie in 4.4 (Geräteauswahl), der Empfänger ist hier
+   aber optional (entschieden 30.12.2026). Leer = keine Meldung; der Stopp nach 3 Versuchen wirkt trotzdem
+   und steht im Trace unter `fahrt_grund` („Stopp nach 3 Versuchen“). Titel
    „🪟 Rollladen reagiert nicht“, Text „Der Rollladen am Dachfenster hat 3 Befehle nicht ausgeführt. Die
    Automatik versucht es ab der nächsten Öffnungszeit wieder oder sobald er sich bewegt.“ Je Stopp genau
    eine Meldung. Der `tag` entsteht aus der Entitäts-ID des Rollladens, damit er die Meldungen aus 4.4
@@ -487,14 +492,19 @@ unbekannt).
    Handpause sofort. Beginnt eine Handpause, wird die Ausgangsposition auf den letzten Befehl gesetzt,
    Zähler 0; sonst sähe ein späteres Zurückstellen wie ein nicht ausgeführter Befehl aus. Erneutes
    Verstellen wird erkannt am Auslöser (alte und neue Position), deshalb nicht, während Home Assistant
-   nicht läuft. „Raum 30 min leer“ zählt frühestens ab dem Verstellen.
+   nicht läuft. „Raum 30 min leer“ zählt frühestens ab dem Verstellen. Die Handpause zählt ab dem Lauf,
+   der die Verstellung erkennt, wegen der Wartezeit bis zu etwa 3 min danach. Als erneutes Verstellen gilt
+   eine Änderung um mehr als 2 % gegenüber der zuletzt gemeldeten Position, auch während der Wartezeit.
+   Fällt ein Präsenzsensor aus oder startet Home Assistant neu, beginnt „Raum 30 min leer“ von vorn.
+   „Nächste Öffnungszeit“ richtet sich nach dem aktuellen Wert des Helfers.
 
    **Bezug nach einer Pause:** Endet eine Handpause oder die Pause aus Schritt 1, gilt die aktuelle
    Position als neuer Bezug. Das gilt auch, solange es noch keinen letzten Befehl gibt. Ist
    der Rollladen am Pausenende nicht verfügbar oder fährt er, gilt die erste Position nach Rückkehr
    und Wartezeit als neuer Bezug; sie entscheidet auch, ob das Morgen-Öffnen als erfolgt gilt (über 5 %).
    War er nicht verfügbar, ohne dass dabei eine Pause endete (Schritt 2), wird weiter mit dem letzten
-   Befehl verglichen.
+   Befehl verglichen. Ausnahme: Endet die Handpause, weil der Rollladen wieder unter 5 % am letzten Befehl
+   steht, bleibt dieser der Bezug.
 
    **Abweichung von CA v2:** Dort zählt die Abweichung vom berechneten Sollwert, und bei 5–20 %
    wird normal nachgeführt. Hier nicht, weil eine Korrektur von Hand um 10–20 % sonst gleich
@@ -540,12 +550,10 @@ der Blueprint noch nie veröffentlicht war; ein Release gibt es erst nach 7d.
 
 Voraussetzung für 7b: Keine andere Automation steuert den Rollladen (vom Nutzer bestätigt am 22.12.2026).
 
-Zwischenstand bis 7d (entschieden 22.12.2026): Mit 7b allein überfährt die Automatik eine Verstellung von
-Hand, sobald der Fahrt-Filter es zulässt (der Abstand zählt ab ihrem letzten Befehl, die Fahrt kann also
-sofort kommen), wiederholt einen nicht ausgeführten Befehl nach dem Fahrt-Abstand ohne
-Obergrenze und Meldung und öffnet ab der Öffnungszeit, auch wenn der Nachtmodus noch an ist. „Automatik
-Dachfenster“ bleibt deshalb bis 7d außerhalb von Tests aus, bei Frost immer. Anleitung und README sagen
-das deutlich.
+Zwischenstand bis 7d (entschieden 22.12.2026, angepasst 30.12.2026): Mit 7c kennt die Automatik den
+Nachtmodus noch nicht: Sie schließt abends nicht und öffnet ab der Öffnungszeit, auch wenn der Nachtmodus
+noch an ist. „Automatik Dachfenster“ bleibt deshalb bis 7d außerhalb von Tests aus, bei Frost immer.
+Anleitung und README sagen das deutlich.
 
 **Eingaben** (alle Zahlen sind Startwerte, im Blueprint einstellbar)
 
@@ -560,8 +568,8 @@ das deutlich.
 | Hand | Wartezeit nach Befehl höchstens 120 s · neuer Versuch nach 5 min (höchstens 3 Versuche, fest) · Toleranz 5 % · kurze Pause ab 5 %, bis Raum 30 min leer, höchstens 2 h · lange Pause über 20 %, bis Raum 30 min leer, spätestens zur Öffnungszeit |
 
 Pflicht ohne Startwert sind außerdem Rollladen, Fensterkontakt, die Sensoren aus 4.1 und 4.2, beide
-Temperaturen, Pause-Helfer, Nachtmodus-Helfer, Öffnungszeit, Empfänger der Meldung, die zwei
-Dashboard-Schalter und die zehn Helfer für den Zustand. Optional sind nur die beiden Präsenzsensoren.
+Temperaturen, Pause-Helfer, Nachtmodus-Helfer, Öffnungszeit, die zwei Dashboard-Schalter und die zehn
+Helfer für den Zustand. Optional sind die beiden Präsenzsensoren und der Empfänger der Meldung.
 
 Die Schlüssel sind festgelegt (wie in 4.4); eine spätere Umbenennung bricht Einrichtungen (`feat!:`):
 

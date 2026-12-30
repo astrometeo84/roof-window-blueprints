@@ -73,8 +73,8 @@ Verbindlich ist `docs/ENTWURF.md` 4.4; hier nur, wie der Blueprint es umsetzt.
 
 ## Logik: Beschattung (4.3)
 
-Verbindlich ist `docs/ENTWURF.md` 4.3; hier nur, wie der Blueprint es umsetzt (Stand PR 7b: Rechnung,
-Ziel und Fahren am Tag).
+Verbindlich ist `docs/ENTWURF.md` 4.3; hier nur, wie der Blueprint es umsetzt (Stand PR 7c: Rechnung,
+Ziel, Fahren am Tag, Handbedienung und nicht ausgeführte Befehle).
 
 - **Ein Schritt „Rechnen“** mit allen Variablen der Reihe nach, danach je Helfer ein `if`, das nur bei
   einer Änderung schreibt. Oben unter `variables:` stehen nur Eingaben; Zustände liest erst `actions:`,
@@ -108,6 +108,17 @@ Ziel und Fahren am Tag).
   es 60 s oder mehr hinter dem gespeicherten Zeitpunkt, war dazwischen ein Neustart.
 - **Bezug:** In der Pause steht der letzte Befehl auf −1. Danach wird die erste sichere Position der Bezug
   und im selben Lauf darf gefahren werden.
+- **Verloren oder von Hand?** `nicht_ausgefuehrt` und `hand_beginn` schließen sich aus: Steht der Rollladen
+  noch an der Ausgangsposition (bis 2 %), ist der Befehl verloren, sonst war es Hand. Ist die Ausgangsposition
+  gleich dem letzten Befehl, war dieser bestätigt; dann ist jede Abweichung Handbedienung.
+- **Erneutes Verstellen** sieht nur der Auslöser „rollladen“ (`from_state`, `to_state`). Er kommt nicht
+  wieder, deshalb zählt er auch in der Wartezeit.
+- **Letzte Öffnungszeit** (`letzte_oeffnung`) ist ein Zeitstempel. Handpause und Stopp enden, wenn ihr
+  Beginn davor liegt; so geht kein Ende verloren, auch wenn HA zur Öffnungszeit nicht lief.
+- **Kurz oder lang** wird nicht gespeichert, sondern in jedem Lauf aus Position und letztem Befehl bestimmt.
+  Der Bezug bleibt deshalb während der Handpause stehen.
+- **Zähler:** steigt erst beim Senden des nächsten Versuchs, der dritte erfolglose zusammen mit dem Stopp.
+  Die Meldung kommt nur in dem Lauf, der die 3 schreibt (`stopp_neu`).
 - **Tisch-Fahrt:** `p_motor_tisch` ist das Tisch-Ziel allein als Motorposition. Es entscheidet nur, ob die
   kürzeren Abstände gelten; gefahren wird auf `p_motor`.
 - **Nackte Wörter in Vorlagen:** `false` als Text ist in HA keine falsche Aussage, sondern der Text „false“,
@@ -175,15 +186,17 @@ Ziel und Fahren am Tag).
   Selektor und Namen hinter `action:` zählen nicht, `action: script.<name>` schon) und keine
   `device_id`/`area_id`. Die Domänen stehen in einer festen Liste. `TestErkennung` prüft die
   Erkennung selbst. Ob HA das Skript ausführt, zeigt nur der Test am Gerät.
-- **Beschattung:** `conftest.py::fuehre_aus` spielt `actions:` durch: `variables`, `if`/`then` mit
-  Vorlagen-Bedingung und die benutzten Dienste, die in die Zustandstabelle schreiben
+- **Beschattung:** `conftest.py::fuehre_aus` spielt `actions:` durch: `variables`, `repeat` mit `for_each`,
+  `if`/`then` mit Vorlagen-Bedingung und die benutzten Dienste, die in die Zustandstabelle schreiben
   (`last_changed` nur bei einem Wechsel). Jeder andere Schritt ist ein Fehler, kein stilles
   Überspringen. So laufen Tests über mehrere Minuten. `TestBeschattungRechnung` deckt die Eigenheiten
   im Skill `sonnengeometrie` Abschnitt 6 und die Prüfwerte zu Regeln, Modus und Kalibrierung ab;
   `TestBeschattungFahrt` prüft die Ausführung am Tag: Fahrt-Filter, Wartezeit, Bezug, Pause, Ausfall,
   Fenster, Öffnen am Tag und den ersten Lauf, dazu einen Ablauf Minute für Minute. Der Nachbau lässt die
   Position nach dem Befehl stehen, bis der Test das Ende der Fahrt meldet (wie das Gateway, ENTWURF 2).
-  Handbedienung, Fehlversuche und Nachtmodus kommen mit 7c und 7d.
+  `TestBeschattungHand` prüft Beginn, Arten und Ende der Handpause, erneutes Verstellen, nicht ausgeführte
+  Befehle, Stopp, Freigabe und Meldung (mit und ohne Empfänger). Der Auslöser trägt dabei alte und neue
+  Position wie in HA. Der Nachtmodus kommt mit 7d.
 - **Zwischenspeicher:** `render()` übersetzt jede Vorlage nur einmal, das spart fast die ganze Laufzeit.
   `test_zwischenspeicher_haelt_keine_zustaende_fest` sichert, dass die Werte trotzdem frisch sind.
 - Die CI lässt zusätzlich echtes Home Assistant die Konfiguration prüfen, mit
@@ -405,6 +418,23 @@ geprüft, ob die Tests anschlagen.
 | Stützpunkte | Beschattung: Liste nicht sortiert; höchster statt niedrigster ganz freier Punkt; l_F fest; Aufsetzpunkt zählt trotz Stützpunkten | `test_stuetzpunkte_in_beliebiger_reihenfolge`; `test_stuetzpunkte`; `test_stuetzpunkte_mit_glaslaenge_aus_der_eingabe`; `test_stuetzpunkte_ersetzen_aufsetzpunkt_und_glas_endpunkt` |
 | Stützpunkte | Beschattung: Boden-Ziel mit a nicht auf 100 begrenzt; Zahlen als Text nicht umgewandelt – **erst nicht erkannt** (Befund `test-manager`), Tests ergänzt | `test_kante_ueber_dem_glas_ist_offen_boden`; `test_stuetzpunkte_als_text` |
 | Stützpunkte | Beschattung: Tisch-Ziel nicht umgerechnet | `test_tisch_vergleich_mit_stuetzpunkten` |
+| 7c | Beschattung: Handpause beginnt in der Wartezeit, während der Fahrt, ohne Position, trotz verlorenem Befehl oder jede Minute neu (je einzeln) | `TestBeschattungHand`, `test_faehrt_gerade` |
+| 7c | Beschattung: Handpause beginnt in der Pause oder ohne Bezug; Verstellen in der Wartezeit zählt sofort – **erst nicht erkannt** (eigener Lauf), Tests ergänzt | `test_in_der_pause_beginnt_keine`, `test_ohne_bezug_keine_handpause`, `test_verstellen_in_der_wartezeit_beginnt_noch_keine` |
+| 7c | Beschattung: erneutes Verstellen durch andere Auslöser, ohne alte oder neue Position, nur beim Öffnen, nicht in der Wartezeit; Grenze 2 % verschoben (je einzeln) | `test_andere_ausloeser_verlaengern_nicht`, `test_ausloeser_ohne_alte_oder_neue_position`, `test_erneutes_verstellen_startet_die_zeit_neu`, `test_erneutes_verstellen_auch_in_der_wartezeit` |
+| 7c | Beschattung: Handpause endet nicht durch Raum leer, Höchstdauer, Öffnungszeit, Zurückstellen oder Pause; Grenzen verschoben; Eingabe durch festen Wert ersetzt (je einzeln) | `test_kurze_pause_endet_nach_hoechstdauer`, `test_endet_wenn_der_raum_leer_ist`, `test_endet_spaetestens_zur_oeffnungszeit`, `test_zurueckstellen_beendet_sofort_und_behaelt_den_bezug`, `test_pause_beendet_die_handpause` |
+| 7c | Beschattung: „Raum leer“ zählt nur ab dem Verstellen, nur ab dem Sensor oder ab dem ersten von mehreren Sensoren; unbekannt zählt wie leer | `test_endet_wenn_der_raum_leer_ist`, `test_mehrere_raumsensoren_der_letzte_zaehlt`, `test_raum_belegt_oder_unbekannt_beendet_nicht` |
+| 7c | Beschattung: Öffnungszeit nie gestern, ohne Minuten; im UTC-Datum – **letzteres erst nicht erkannt** (eigener Lauf), Test ergänzt | `test_endet_spaetestens_zur_oeffnungszeit`; `test_oeffnungszeit_im_ortsdatum` |
+| 7c | Beschattung: Handpause ohne Bezug oder ohne Position falsch bewertet – **erst nicht erkannt** (eigener Lauf), Tests ergänzt | `test_ohne_bezug_endet_die_handpause`, `test_kurze_pause_ohne_position_laeuft_weiter` |
+| 7c | Beschattung: Bezug am Ende nicht neu, bei unsicherer Position der alte, beim Zurückstellen neu | `test_ende_macht_die_position_zum_bezug`, `test_ende_ohne_sichere_position`, `test_zurueckstellen_beendet_sofort_und_behaelt_den_bezug` |
+| 7c | Beschattung: Befehl gilt trotz Pause, Fahrt, Bestätigung oder Handpause als verloren – **erst nicht erkannt** (eigener Lauf), Tests ergänzt | `test_keine_meldung_in_pause_oder_fahrt`, `test_nicht_verloren_wenn_bestaetigt_oder_handpause` |
+| 7c | Beschattung: neuer Versuch ohne Abstand, mit festem Abstand, ohne Mindeständerung, nicht für den Tisch; Ausgangsposition wandert mit | `test_neuer_versuch_nach_versuch_abstand`, `test_neuer_versuch_auf_das_aktuelle_ziel`, `test_neuer_versuch_auch_fuer_den_tisch`; `test_ausgangsposition_bleibt_die_des_ersten_versuchs` |
+| 7c | Beschattung: Stopp nach 2 oder 4 Versuchen, nicht gespeichert, fährt weiter; Meldung jede Minute; Öffnungszeit gibt nie, immer oder ohne neuen Bezug frei | `test_drei_versuche_dann_stopp_und_eine_meldung`, `test_oeffnungszeit_gibt_frei_mit_drei_neuen_versuchen`, `test_rueckkehr_an_derselben_position_gibt_nicht_frei` |
+| 7c | Beschattung: Öffnungszeit setzt auch einen Zähler unter 3 zurück – **erst nicht erkannt** (eigener Lauf), Test nachgeschärft | `test_oeffnungszeit_laesst_laufende_versuche_weiterzaehlen` |
+| 7c | Beschattung: Handpause oder Meldung trotz unbrauchbarem Helfer – **erst nicht erkannt** (eigener Lauf), Test ergänzt | `test_mit_unbrauchbarem_helfer_weder_handpause_noch_stopp` |
+| 7c | Beschattung: Stopp gilt nur für dasselbe Ziel, nicht beim Öffnen oder nicht nach dem HA-Start – **erst nicht erkannt** (Befund `test-manager`), Test ergänzt | `test_stopp_gilt_fuer_jedes_ziel` |
+| 7c | Beschattung: lange Handpause nur beim Schließen; Tisch-Fahrt trotz Handpause; Handpause geht beim HA-Start verloren – **erst nicht erkannt** (Befund `test-manager`), Tests ergänzt | `test_kurz_oder_lang_auch_nach_oben`; `test_handpause_haelt_auch_die_tisch_fahrt_auf`; `test_handpause_uebersteht_den_ha_start` |
+| 7c | Beschattung: neuer Versuch bei offenem Fenster oder nach Sonnenuntergang; kürzerer Tisch-Abstand geht vor; kein Stopp bei offenem Fenster – **erst nicht erkannt** (Befund `test-manager`), Tests ergänzt | `test_neuer_versuch_nicht_bei_offenem_fenster`, `test_neuer_versuch_oeffnet_nicht_nach_sonnenuntergang`, `test_versuch_abstand_gilt_auch_wenn_der_tisch_abstand_kuerzer_ist`, `test_stopp_und_meldung_auch_bei_offenem_fenster` |
+| 7c | Beschattung: Empfänger als Pflicht, Anzeigename statt Gerätename, unbekanntes Gerät nicht übersprungen, `tag` des Fensters | `test_beschattung_eingaben_und_pflicht`; `test_mehrere_empfaenger_unbekannte_uebersprungen`, `test_drei_versuche_dann_stopp_und_eine_meldung` |
 
 ## Workflows
 

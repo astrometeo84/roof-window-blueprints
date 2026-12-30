@@ -15,7 +15,7 @@ Home-Assistant-Blueprints rund um ein Dachfenster (roof window, skylight) mit So
 > **Stand:** im Aufbau. „Beschattung“ fährt den Rollladen am Tag, ist aber noch nicht für den
 > Dauerbetrieb: **Bis Schritt 7d fertig ist, den Schalter „Automatik Dachfenster“ außerhalb von Tests aus
 > lassen, bei Frost immer.**
-> Handbedienung, Schutz vor endlosen Versuchen und Nachtmodus fehlen noch
+> Der Nachtmodus fehlt noch: Abends schließt er nicht, morgens öffnet er ab der Öffnungszeit
 > ([Anleitung](docs/anleitung.md#beschattung-im-aufbau)).
 > Fertig sind „Fläche – Sonneneinfall“, „Fläche – Helligkeit aus PV“ und
 > „Dachfenster offen – Warnung“;

@@ -27,6 +27,8 @@ Belegt (`ha-experte`, 21.12.2026, HA-Core 2026.11.2 und `dev`, `aiohomekit` `mai
 - Beginnt eine Handpause, wird die Ausgangsposition auf den letzten Befehl gesetzt, Zähler 0.
 - Der Zähler steht in der Nachkommastelle der Ausgangsposition (45,2 = 45 %, zwei Fehlversuche).
   Sie steigt erst mit dem nächsten Versuch bzw. mit dem Stopp, damit kein Versuch doppelt zählt.
+- Die Ausgangsposition bleibt über alle Versuche die des ersten. Bei der Freigabe zur Öffnungszeit
+  beginnt der Bezug neu, der Zähler steht auf 0.
 - Position, Zeitpunkt und Ausgangsposition werden **vor** dem Senden geschrieben. Bricht der Lauf
   beim Senden ab, wird der Fall trotzdem richtig bewertet, ob der Rollladen fährt oder nicht.
 

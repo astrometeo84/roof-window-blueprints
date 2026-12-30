@@ -60,7 +60,8 @@ Handbedienung prüft. Sie endet, sobald der Befehl bestätigt ist, spätestens n
 Dauer. _Nicht:_ der Mindestabstand zwischen zwei Fahrten (Fahrt-Filter).
 
 **Handpause**: Zeit nach einer Handbedienung, in der die Automatik nicht beschattet; nur der
-Nachtmodus schließt. **Kurz** bei 5–20 % Abweichung vom letzten Befehl, **lang** darüber.
+Nachtmodus schließt. **Kurz** bei 5–20 % Abweichung vom letzten Befehl, **lang** darüber. Sie beginnt,
+wenn die Automatik die Verstellung erkennt; erneutes Verstellen um mehr als 2 % startet sie neu.
 _Nicht:_ Pause (der hausweite Pause-Helfer oder der Schalter „Automatik Dachfenster“).
 
 **Pause**: Der Pause-Helfer ist an oder der Schalter „Automatik Dachfenster“ aus; keine Fahrt, auch

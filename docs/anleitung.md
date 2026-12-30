@@ -284,7 +284,7 @@ Startwerte.
 | | `minuten_kleine_oeffnung` | 60 min | lange Öffnung: kleine Öffnung; 0 = aus |
 | Regen | `wetter` | – | Wetter-Entität mit stündlicher Vorhersage |
 | | `regen_helfer` | – | der Helfer aus Schritt 1 |
-| | `regen_stunden` | 2 h | so viele Stunden der Vorhersage |
+| | `regen_stunden` | 2 h | laufende Stunde und alle, die innerhalb dieser Zeit beginnen |
 | | `regen_schwelle` | 0,1 mm | Regen, wenn eine Stunde mindestens so viel bringt |
 | | `regen_pruefintervall` | alle 15 min | wie oft die Vorhersage geprüft wird |
 | DWD-Warnungen (optional) | `dwd_warnstufe` | leer | Sensor `…_current_warning_level`; leer = keine DWD-Meldungen |
@@ -349,9 +349,18 @@ Eine neue ersetzt die alte auf dem Gerät.
 - **Weggehen:** gemeldet, wenn die letzte der gewählten Personen geht. Fällt nur die Ortung aus
   (`unknown`, `unavailable`), kommt keine Meldung. Gehen zwei Personen fast gleichzeitig, können
   zwei Meldungen kommen; die zweite ersetzt die erste.
-- **Regen:** Betrachtet werden die ersten Stunden der Vorhersage; sie beginnt zur laufenden oder
-  zur nächsten vollen Stunde. Gezählt wird nur die Menge in mm, das größte Stundenmaß, nicht die
-  Summe. Ist die Wetter-Entität nicht verfügbar, gibt es keine Regenmeldung, ohne Hinweis.
+- **Regen:** Betrachtet werden die laufende Stunde und alle Stunden, die innerhalb von
+  `regen_stunden` beginnen, um 14:05 mit 2 h also 14, 15 und 16 Uhr. Gezählt wird die Menge in mm,
+  das größte Stundenmaß, nicht die Summe. Ist die Wetter-Entität nicht verfügbar oder die Vorhersage
+  leer, gibt es keine Regenmeldung, ohne Hinweis.
+- **Regen in der laufenden Stunde:** Bei Met.no fehlt die laufende Stunde oft in der Vorhersage, bis
+  zur nächsten vollen Stunde. Dann zählt für sie der Zustand der Wetter-Entität: Bei Regen, Schnee
+  oder Hagel kommt die Meldung, auch wenn die Menge unter `regen_schwelle` liegt (der Zustand nennt
+  keine Menge). Er kann bis zu etwa eine Stunde alt sein. Der Text der Meldung bleibt „Regen in den
+  nächsten … h angesagt“. Je Öffnung kommt nur eine Regenmeldung: Kam sie schon bei leichtem Regen,
+  folgt bei stärkerem keine zweite.
+- **Wetter-Integration:** Die Vorhersage muss einen Eintrag je Stunde haben. Vorhersagen im
+  Abstand von 3 Stunden werden nicht unterstützt.
 - **Helfer „Letzte Regenmeldung“:** Ein neu angelegter Helfer steht auf heute 00:00. Ein Fenster,
   das schon seit gestern offen ist, bekommt am Tag der Einrichtung deshalb keine Regenmeldung. Ein
   Helfer nur mit Uhrzeit führt bei Regen zu einer Meldung in **jedem** Prüfintervall, ebenso ein

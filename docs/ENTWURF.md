@@ -913,12 +913,18 @@ bricht nichts.
     dass ein nicht verfügbares Ziel den Aufruf nicht scheitern lässt, steht in der
     [Skript-Doku](https://www.home-assistant.io/docs/scripts/), was dann in der Antwort steht,
     ist UNBELEGT.
-  - Betrachtet werden die ersten `regen_stunden` Einträge (`regen_stunden | int`, der Wert kann als
-    `2.0` ankommen). Der erste Eintrag beginnt zur laufenden oder nächsten vollen Stunde (L7).
-    Regen ja, wenn das **Maximum** (nicht die Summe) von `precipitation` mindestens
+  - Betrachtet werden die Einträge, deren Stunde noch läuft oder innerhalb der nächsten
+    `regen_stunden` Stunden beginnt (nach `datetime`, je Eintrag eine Stunde). Um 14:05 mit 2 h
+    sind das 14, 15 und 16 Uhr. Vergangene Einträge und Einträge ohne lesbares `datetime` zählen
+    nicht. Regen ja, wenn das **Maximum** (nicht die Summe) von `precipitation` mindestens
     `regen_schwelle` ist; ein fehlendes `precipitation` und `precipitation: null` zählen als 0.
-    Nur die Menge in mm zählt, die Liste der Bedingungen aus Anhang A (`rainy`, `pouring`, …)
-    entfällt. Anhang A vergleicht mit `> 0.1`.
+    Anhang A vergleicht mit `> 0.1`.
+  - **Fehlt die laufende Stunde** in einer nicht leeren Vorhersage, zählt für sie der Zustand der
+    Wetter-Entität: Regen ja bei `rainy`, `pouring`, `lightning-rainy`, `snowy-rainy`, `snowy` und
+    `hail`, bei jeder `regen_schwelle`, weil der Zustand keine Menge nennt. `lightning` und
+    `exceptional` zählen nicht. Grund: Die Met.no-Integration in HA liefert die Stundenvorhersage
+    ab der nächsten vollen Stunde nach dem Abruf (etwa einmal je Stunde), die laufende fehlt dann
+    bis zum Stundenwechsel. Ist die laufende Stunde enthalten, zählt nur die Menge in mm.
   - Gemeldet wird nur, wenn der Regen-Helfer älter ist als die Öffnung:
     `state_attr(regen_helfer, 'timestamp') < as_timestamp(<kontakt>.last_changed)`. Nicht
     `as_datetime(states(regen_helfer))`: Das ist ohne Zeitzone und lässt sich nicht mit
@@ -1006,7 +1012,13 @@ bricht nichts.
 - DWD: Der Zustand des Sensors zählt alle Warnarten, der Blueprint nur die gewählten. Ein neuer
   DWD-Code wird erst nach Aufnahme in die Tabelle gemeldet. `dwd_warnarten: []` heißt: DWD meldet
   nie. Kurzer Ausfall oder Neuladen meldet eine laufende Warnung erneut.
-- Regen: Die Vorhersage beginnt zur laufenden oder nächsten vollen Stunde (L7).
+- Regen: Der Zeitraum umfasst die laufende Stunde und alle Stunden, die innerhalb von
+  `regen_stunden` beginnen, reicht also bis zu knapp einer Stunde weiter als eingestellt. Fehlt die
+  laufende Stunde in der Vorhersage, zählt der Zustand der Wetter-Entität. Dann kommt die Meldung
+  auch bei Regen unter der Regenschwelle, und der Zustand kann bis zu etwa eine Stunde alt sein.
+  Der Text „in den nächsten {n} h“ bleibt auch dann gleich. Je Öffnung kommt nur eine
+  Regenmeldung: Kam sie schon bei leichtem Regen, folgt bei stärkerem keine zweite. Die Vorhersage
+  muss einen Eintrag je Stunde haben; Abstände von 3 Stunden werden nicht unterstützt.
 
 **Prüfung**
 
@@ -1020,8 +1032,12 @@ bricht nichts.
   - Überbrückung: Ausfall kürzer und länger (Grenze ausschließlich), 0 = aus, Rückkehr nach
     Ablauf mit Klammer, Entität fehlt, Neustart (`unknown`, frisches `last_changed`), bleibt wahr
     nach abgelaufener Zeit, Restfall zwischen den Zeiten; die Variable `stufe` überbrückt nicht.
-  - Regen: Maximum statt Summe, genau die Schwelle, nur die ersten `regen_stunden` Einträge,
-    fehlendes `precipitation`, fehlender Eintrag und leere `forecast`, Bedingung ohne Wirkung.
+  - Regen: Maximum statt Summe, genau die Schwelle, Grenzen des Zeitraums (laufende Stunde,
+    vergangene Stunde, Beginn genau am Ende), `datetime` mit anderer Zeitzone, ohne und mit
+    unlesbarem Wert, fehlendes `precipitation`, fehlender Eintrag und leere `forecast`. Bedingung
+    ohne Wirkung, solange die laufende Stunde enthalten ist; fehlt sie, jeder der sechs Zustände
+    einzeln, `lightning`, `exceptional` und `cloudy` ohne Wirkung, leere `forecast` bei `rainy`
+    ohne Meldung.
   - Regen-Helfer: älter / jünger als `last_changed`, ohne `timestamp` (meldet).
   - Weggehen: eine von zwei Personen geht (keine Meldung), die letzte geht (Meldung).
   - DWD: höchste Stufe der gewählten Arten aus Attributen mit z. B. `_type` 33, 52, 63, 71 und
@@ -1038,7 +1054,6 @@ bricht nichts.
   `device_attr` aus einer Gerätetabelle, `slugify`, die Auflösung von `trigger_variables` wie
   `blueprint_variablen`, ein `trigger`-Objekt (`to_state`, `from_state`). Die Antwort von
   `weather.get_forecasts` ist nur ein Wörterbuch in der Form aus der Doku.
-  `map(attribute=…, default=0)` gibt es seit Jinja 2.11, HA nutzt 3.1.
 - **`slugify` ohne neue Abhängigkeit:** eigener Nachbau statt `python-slugify`. HA rechnet ohnehin
   mit der echten Bibliothek; getestet wird nur, was der Dienstname braucht. Schritte wie
   `python-slugify`: ASCII-`'` → Trenner, Umschrift (NFKD, Akzente weg, ß → ss), `’` entfernen,
@@ -1552,8 +1567,9 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
   (Eingaben, Verhalten, „Für die Anleitung vormerken“, Prüfung).
 - ~~Warnung (4.4), vor Etappe 6 klären~~ entschieden am 16.12.2026: Namen der Eingaben, Überlappung
   („ganz offen“ gewinnt), Zeit 0 min (eine Regel je Stufe), Regen ja/nein (Maximum der ersten
-  `regen_stunden` Einträge, nur mm, Zeitraum und Schwelle als Eingaben, Prüfintervall als
-  Auswahl), Regen-Helfer (Vergleich und Setzen über `timestamp`, ohne Wert trotzdem melden,
+  `regen_stunden` Einträge, nur mm (geändert am 30.12.2026, siehe „Vorhersage ab welcher
+  Stunde?“), Zeitraum und Schwelle als Eingaben, Prüfintervall als Auswahl), Regen-Helfer
+  (Vergleich und Setzen über `timestamp`, ohne Wert trotzdem melden,
   neuer Helfer und Nur-Uhrzeit-Helfer in der Anleitung, Sekunden-Grenze entfällt), DWD (Wechsel
   aus `unknown`/`unavailable` zählt als Anstieg von 0, Einschlussliste `dwd_warnarten` nach
   EC_II-Code, Trigger sieht Attributänderungen), Weggehen (nur die letzte der gewählten
@@ -1613,10 +1629,15 @@ Nach dem Muster der Live-Tests von aiocontrome (`docs/LIVE_TESTS.md`, `tests/liv
   - ~~**Regen mit angesagtem Regen**~~ erledigt am 21.12.2026 (Nutzer): Bei offenem Fenster kam
     genau eine Meldung, mit Klammer; der Helfer „Letzte Regenmeldung“ wurde gesetzt; im nächsten
     Prüfintervall kam keine zweite Meldung.
-  - **Vorhersage ab welcher Stunde?** Beobachtet beim Live-Test (21.12.2026), nicht entschieden:
-    Die stündliche Vorhersage (met.no, `weather.get_forecasts` mit `hourly`) begann einmal mit
-    der nächsten, einmal mit der laufenden Stunde. Zu klären: Kann die laufende Stunde fehlen,
-    und ist das eine Lücke (z. B. Regen jetzt, ab der nächsten Stunde nichts angesagt)?
+  - ~~**Vorhersage ab welcher Stunde?**~~ entschieden am 30.12.2026: Ja, die laufende Stunde kann
+    fehlen, und das war eine Lücke (Regen jetzt, danach nichts angesagt: keine Meldung). Die
+    Met.no-Integration lässt sie beim Abruf weg (Quelltext PyMetno 0.13.0, `range_start=1`), und
+    `weather.get_forecasts` ergänzt sie nicht. Der Zustand der Entität kommt dagegen aus dem ersten
+    Eintrag der Rohdaten von met.no. Dass dieser zur laufenden Stunde gehört, zeigt eine Stichprobe
+    an einem Beispielort (29.12.2026, Abruf 44 Minuten nach der vollen Stunde: erster Eintrag =
+    laufende Stunde). Eine erste (28.12.2026) lag kurz nach der vollen Stunde und unterschied die
+    laufende nicht von der nächstgelegenen. Zugesichert ist das nicht. Regel: Einträge nach
+    `datetime` auswählen, für eine fehlende laufende Stunde den Zustand nehmen (4.4).
   - ~~Live-Tests L1–L4~~ erledigt am 09.12.2026, Ergebnisse in Abschnitt 2 und 4.4: Kontakt
     schaltet bei 2,0° (L1, Startwert „ganz offen“ deshalb bis 90°); Kontakt nach Neustart von
     selbst zurück, kein Start-Auslöser nötig (L2); letzter Winkel bleibt bei ausgefallener

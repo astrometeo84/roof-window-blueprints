@@ -270,9 +270,9 @@ geprüft, ob die Tests anschlagen.
 | Doku | Erkennung nimmt Aktionen nicht aus (`cover.set_cover_position` gilt als Entität) | `test_skript_ohne_konkrete_entitaets_id`, `TestErkennung::test_selektor_und_aktion_sind_keine_entitaets_id` |
 | Doku | Erkennung zählt jedes bloße `cover` (`domain: cover` schlägt an) | `test_skript_ohne_konkrete_entitaets_id`, `TestErkennung::test_selektor_und_aktion_sind_keine_entitaets_id`, `TestErkennung::test_entitaets_id_wird_gefunden` |
 | Doku | Erkennung findet gar nichts | `TestErkennung::test_entitaets_id_wird_gefunden` |
-| 6 | Warnung: Summe statt Maximum der Regenmengen | `test_regen_maximum_der_ersten_stunden` |
-| 6 | Warnung: Regen `>` statt `>=` Schwelle | `test_regen_maximum_der_ersten_stunden`, `test_schwelle` |
-| 6 | Warnung: `regen_stunden` nicht beachtet | `test_regen_maximum_der_ersten_stunden` |
+| 6 | Warnung: Summe statt Maximum der Regenmengen | `test_regen_maximum_im_zeitraum` |
+| 6 | Warnung: Regen `>` statt `>=` Schwelle | `test_regen_maximum_im_zeitraum`, `test_schwelle` |
+| 6 | Warnung: `regen_stunden` nicht beachtet | `test_regen_maximum_im_zeitraum` |
 | 6 | Warnung: in der Variable `stufe` „kleine Öffnung“ vor „ganz offen“ | `test_ueberlappung_ganz_offen_gewinnt`, `test_trigger_und_variable_rechnen_gleich` |
 | 6 | Warnung: Template-Trigger ohne `m > 0` (Zeit 0 schaltet nicht ab) | `test_zeit_null_schaltet_ab` |
 | 6 | Warnung: Template-Trigger ohne `is_state(kontakt, 'on')` | `test_lange_nur_bei_offenem_kontakt`, `test_lange_kontakt_als_entitaet_fehlt`, `test_warnung_ausloeser` |
@@ -382,6 +382,14 @@ geprüft, ob die Tests anschlagen.
 | 7b | Beschattung: Tisch-Ziel gilt auch ohne Sonne; Tisch-Ziel 0 % oder 100 % wird kalibriert; Bezug −1 zählt bei Position 0 % als bestätigt – **erst nicht geprüft** (Befund `test-manager`), Tests ergänzt | `test_sonne_aus_bei_belegtem_tisch`; `test_tisch_endlagen_ohne_kalibrierung`; `test_kein_bezug_solange_die_position_unsicher_ist` |
 | 7b | Beschattung: Ausgangsposition in der Pause geändert; erster Lauf trotz falsch eingestelltem Helfer; Bruchteile von `last_changed` des Rollladens – **erst nicht geprüft** (Befund `test-manager`), Tests ergänzt | `test_pausiert`; `test_kein_erster_lauf_mit_falsch_eingestelltem_helfer`; `test_wartezeit_mit_bruchteilen_von_sekunden` |
 | 7b | Beschattung: `trigger.id` ohne Schutz („Ausführen“ von Hand); Helfer jede Minute geschrieben | `test_von_hand_ausgefuehrt`; `test_ruhe_schreibt_nichts` |
+| Regen | Warnung: Vorhersage nach der Stelle in der Liste statt nach `datetime` (alter Stand) | `test_regen_zeitraum_nach_datetime`, `test_reihenfolge_der_eintraege_ist_egal` |
+| Regen | Warnung: vergangene Stunde zählt; laufende Stunde zählt nicht; Grenzen einschließlich (je einzeln) | `test_regen_zeitraum_nach_datetime` |
+| Regen | Warnung: Eintrag ohne lesbares `datetime` zählt oder bricht ab | `test_eintrag_ohne_lesbares_datetime_zaehlt_nicht` |
+| Regen | Warnung: Zustand nie, immer oder auch bei leerer Vorhersage beachtet | `test_laufende_stunde_fehlt_der_zustand_zaehlt`; `test_bedingung_ohne_wirkung`; `test_antwort_ohne_eintrag` |
+| Regen | Warnung: einer der sechs Zustände fehlt, `lightning` oder `exceptional` dazu (je einzeln) | `test_laufende_stunde_fehlt_der_zustand_zaehlt` |
+| Regen | Warnung: Zustand nur bei der Startschwelle beachtet | `test_laufende_stunde_fehlt_schwelle_gilt_nur_fuer_mm` |
+| Regen | Warnung: laufende Stunde ohne Menge gilt als fehlend | `test_laufende_stunde_ohne_menge_gilt_als_enthalten` |
+| Regen | Warnung: Zustand zählt nur, wenn ein Eintrag im Zeitraum liegt; Zustand nicht zur vollen Stunde – **erst nicht erkannt** (Befund `test-manager`), Tests ergänzt | `test_kein_eintrag_im_zeitraum`; `test_zustand_nur_bei_fehlender_laufender_stunde` |
 
 ## Workflows
 

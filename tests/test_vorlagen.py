@@ -775,11 +775,13 @@ def _regen_ja(bp, hass, vorhersage, **eingaben):
     return render(vorlage, hass, vorhersage=vorhersage, **_vars(bp, hass, {"id": "regen"}, **eingaben))
 
 
-def _vorhersage(*mm, entity=WETTER):
-    """Antwort von weather.get_forecasts wie in L7: {<entität>: {forecast: [...]}}."""
+def _vorhersage(*mm, entity=WETTER, ab=0):
+    """Antwort von weather.get_forecasts wie in L7: {<entität>: {forecast: [...]}}.
+
+    ``ab``: erste Stunde nach 12:00 (``JETZT``); 1 = die laufende Stunde fehlt."""
     eintraege = []
     for i, wert in enumerate(mm):
-        eintrag = {"datetime": f"2026-12-17T{12 + i:02d}:00:00+00:00", "condition": "cloudy"}
+        eintrag = {"datetime": f"2026-12-17T{12 + ab + i:02d}:00:00+00:00", "condition": "cloudy"}
         if wert is not ...:
             eintrag["precipitation"] = wert
         eintraege.append(eintrag)
@@ -1189,7 +1191,7 @@ class TestDachfensterOffenWarnung:
         ((0.05, 0.05), False),       # Summe 0,1 – Maximum zählt
         ((0, 0.1), True),            # genau die Schwelle
         ((0.09, 0), False),
-        ((0, 0, 5), False),          # nur die ersten regen_stunden Einträge
+        ((0, 0, 5), False),          # Beginn genau am Ende des Zeitraums
         ((0.2,), True),              # weniger Einträge als regen_stunden
         ((), False),                 # leere forecast
         ((..., 0.3), True),          # fehlendes precipitation zählt 0
@@ -1197,7 +1199,7 @@ class TestDachfensterOffenWarnung:
         ((None, 0.3), True),
         ((0, 0), False),             # ganzzahlige 0 (L7)
     ])
-    def test_regen_maximum_der_ersten_stunden(self, warnung, mm, erwartet):
+    def test_regen_maximum_im_zeitraum(self, warnung, mm, erwartet):
         assert _regen_ja(warnung, _haus(), _vorhersage(*mm)) is erwartet
 
     def test_mehr_stunden(self, warnung):
@@ -1209,16 +1211,96 @@ class TestDachfensterOffenWarnung:
         assert _regen_ja(warnung, _haus(), _vorhersage(0.5), regen_schwelle=0.5) is True
 
     def test_bedingung_ohne_wirkung(self, warnung):
-        """Nur mm zählt; condition 'rainy' allein ist kein Regen."""
+        """Ist die laufende Stunde enthalten, zählen nur mm: weder condition noch der Zustand."""
         v = _vorhersage(0)
         v[WETTER]["forecast"][0]["condition"] = "rainy"
-        assert _regen_ja(warnung, _haus(), v) is False
+        assert _regen_ja(warnung, _haus().set(WETTER, "rainy"), v) is False
+
+    def _um(self, minuten, wetter="cloudy", sekunden=0):
+        """12:00 Uhr plus ``minuten``; die Vorhersage aus ``_vorhersage`` bleibt stehen."""
+        h = _haus().set(WETTER, wetter)
+        h.jetzt = JETZT + timedelta(minutes=minuten, seconds=sekunden)
+        return h
+
+    @pytest.mark.parametrize(("minuten", "sekunden", "stunde", "erwartet"), [
+        (5, 0, 0, True), (5, 0, 1, True), (5, 0, 2, True),   # 12:05 mit 2 h: 12, 13 und 14 Uhr
+        (5, 0, 3, False),
+        (59, 59, 0, True),        # die laufende Stunde bis zuletzt
+        (60, 0, 0, False),        # genau vorbei
+        (60, 0, 2, True), (60, 0, 3, False),   # 13:00: Beginn genau am Ende zählt nicht
+        (60, 1, 3, True),
+        (150, 0, 0, False), (150, 0, 1, False),   # 14:30, alte Einträge
+    ])
+    def test_regen_zeitraum_nach_datetime(self, warnung, minuten, sekunden, stunde, erwartet):
+        mm = [0] * 6
+        mm[stunde] = 5
+        assert _regen_ja(warnung, self._um(minuten, sekunden=sekunden), _vorhersage(*mm)) is erwartet
+
+    def test_reihenfolge_der_eintraege_ist_egal(self, warnung):
+        v = _vorhersage(0, 5, 0, 0)
+        v[WETTER]["forecast"].reverse()
+        assert _regen_ja(warnung, self._um(5), v) is True
+
+    def test_datetime_mit_anderer_zeitzone(self, warnung):
+        """14:00+02:00 ist 12:00 UTC, also die laufende Stunde; 12:00+02:00 ist vorbei."""
+        def v(text):
+            return {WETTER: {"forecast": [{"datetime": text, "precipitation": 5}]}}
+        assert _regen_ja(warnung, self._um(5), v("2026-12-17T14:00:00+02:00")) is True
+        assert _regen_ja(warnung, self._um(5), v("2026-12-17T12:00:00+02:00")) is False
+
+    @pytest.mark.parametrize("datum", [..., None, "", "morgen"])
+    def test_eintrag_ohne_lesbares_datetime_zaehlt_nicht(self, warnung, datum):
+        v = _vorhersage(5, 0)
+        if datum is ...:
+            del v[WETTER]["forecast"][0]["datetime"]
+        else:
+            v[WETTER]["forecast"][0]["datetime"] = datum
+        assert _regen_ja(warnung, self._um(5), v) is False
+        # Dann fehlt auch die laufende Stunde.
+        assert _regen_ja(warnung, self._um(5, "rainy"), v) is True
+
+    # Die laufende Stunde fehlt: Met.no-Integration, Abruf in derselben Stunde.
+    @pytest.mark.parametrize(("zustand", "erwartet"), [
+        ("rainy", True), ("pouring", True), ("lightning-rainy", True), ("snowy-rainy", True),
+        ("snowy", True), ("hail", True),
+        ("lightning", False), ("exceptional", False), ("cloudy", False), ("unavailable", False)])
+    def test_laufende_stunde_fehlt_der_zustand_zaehlt(self, warnung, zustand, erwartet):
+        assert _regen_ja(warnung, self._um(5, zustand), _vorhersage(0, 0, ab=1)) is erwartet
+
+    def test_laufende_stunde_fehlt_schwelle_gilt_nur_fuer_mm(self, warnung):
+        """Der Zustand nennt keine Menge, er meldet bei jeder Schwelle."""
+        v = _vorhersage(0.4, 0, ab=1)
+        assert _regen_ja(warnung, self._um(5, "rainy"), v, regen_schwelle=50) is True
+        assert _regen_ja(warnung, self._um(5), v, regen_schwelle=0.5) is False
+        assert _regen_ja(warnung, self._um(5), v, regen_schwelle=0.4) is True
+
+    def test_zustand_nur_bei_fehlender_laufender_stunde(self, warnung):
+        """Um 12:59 läuft die Stunde noch, um 13:00 ist die nächste enthalten."""
+        v = _vorhersage(0, 0, 0, 0)
+        for minuten in (0, 5, 59, 60, 65):
+            assert _regen_ja(warnung, self._um(minuten, "rainy"), v) is False
+        v = _vorhersage(0, 0, 0, ab=1)
+        for minuten in (0, 59):
+            assert _regen_ja(warnung, self._um(minuten, "rainy"), v) is True
+        assert _regen_ja(warnung, self._um(60, "rainy"), v) is False
+
+    def test_kein_eintrag_im_zeitraum(self, warnung):
+        """Nicht leer genügt: Auch mit nur alten oder nur späten Einträgen zählt der Zustand."""
+        assert _regen_ja(warnung, self._um(300, "rainy"), _vorhersage(0, 0)) is True
+        assert _regen_ja(warnung, self._um(5, "rainy"), _vorhersage(0, 0, ab=5)) is True
+        assert _regen_ja(warnung, self._um(300), _vorhersage(5, 5)) is False
+
+    def test_laufende_stunde_ohne_menge_gilt_als_enthalten(self, warnung):
+        assert _regen_ja(warnung, self._um(5, "rainy"), _vorhersage(..., 0)) is False
 
     @pytest.mark.parametrize("antwort", [{}, {"weather.andere": {"forecast": [{"precipitation": 9}]}},
                                          {WETTER: {}}, {WETTER: {"forecast": None}}, None],
                              ids=["leer", "andere_entitaet", "ohne_forecast", "forecast_none", "none"])
     def test_antwort_ohne_eintrag(self, warnung, antwort):
+        """Auch bei „rainy“: Ohne Vorhersage gibt es keine Regenmeldung."""
         assert _regen_ja(warnung, _haus(), antwort) is False
+        assert _regen_ja(warnung, _haus().set(WETTER, "rainy"), antwort) is False
+        assert _regen_ja(warnung, _haus().set(WETTER, "rainy"), _vorhersage()) is False
 
     def _vor_der_vorhersage(self, warnung, hass):
         vorlage = _zweig(warnung, "Regenprüfung")["conditions"][2]["value_template"]

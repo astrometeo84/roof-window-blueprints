@@ -82,6 +82,13 @@ Ziel und Fahren am Tag).
 - **Fleck-Regel geschlossen gerechnet**, nicht Streifen für Streifen: Jede Bedingung hat die Form
   a · s + c > 0 und schneidet das Glas unten oder oben ab. Das untere Ende des Rests ist s_Treffer.
   `test_gegen_unabhaengige_rechnung` vergleicht mit einer Rechnung Streifen für Streifen.
+- **Rollladen-Abstand a:** Die Fleck-Regel rechnet mit der Rollladenkante, nicht mit dem Treffer
+  (`versatz` = a · v). Geteilt wird durch `cos_einfall`, weil `strahl` dafür > 0 garantiert; selbst
+  gerechnet könnte cos θ 0 sein, wenn `sun.sun` schon weiter ist als der Sensor.
+  `test_rollladen_abstand_gegen_unabhaengige_rechnung` verfolgt die Strahlen zurück zur Rollladen-Ebene.
+- **Stützpunkte:** `punkte` ist die geprüfte, sortierte Liste, `[]` ohne Eintrag, `none` bei Fehlern (dann
+  kein Ziel, ADR-0005). `motor` rechnet Gesamtziel und Tisch-Ziel in einer Vorlage um, damit beide immer
+  dieselbe Umrechnung nutzen.
 - **cos θ** kommt aus dem Attribut `cos_einfall` (vier Stellen) des Sensors aus 4.1, nicht aus dem auf
   0,1° gerundeten Zustand. h und A_s kommen aus `sun.sun`.
 - **Zeit in ganzen Sekunden**, abgeschnitten: Der Minutentakt kommt um Millisekunden versetzt; sonst
@@ -390,6 +397,14 @@ geprüft, ob die Tests anschlagen.
 | Regen | Warnung: Zustand nur bei der Startschwelle beachtet | `test_laufende_stunde_fehlt_schwelle_gilt_nur_fuer_mm` |
 | Regen | Warnung: laufende Stunde ohne Menge gilt als fehlend | `test_laufende_stunde_ohne_menge_gilt_als_enthalten` |
 | Regen | Warnung: Zustand zählt nur, wenn ein Eintrag im Zeitraum liegt; Zustand nicht zur vollen Stunde – **erst nicht erkannt** (Befund `test-manager`), Tests ergänzt | `test_kein_eintrag_im_zeitraum`; `test_zustand_nur_bei_fehlender_laufender_stunde` |
+| Stützpunkte | Beschattung: a · v mit falschem Vorzeichen, ohne cos Δ, nicht durch cos θ geteilt, a in m statt cm (je einzeln) | `test_tisch`, `test_boden`, `test_rollladen_abstand_gegen_unabhaengige_rechnung` |
+| Stützpunkte | Beschattung: \|cos Δ\| in v; cos θ selbst gerechnet (Teilung durch 0) – **erst nicht erkannt** (eigener Lauf), Tests ergänzt | `test_boden`; `test_rollladen_abstand_bei_streifender_sonne` |
+| Stützpunkte | Beschattung: Tisch-Ziel mit a nicht auf 0 … 100 begrenzt; a auch in der Hitze-Regel | `test_tisch`, `test_kante_ueber_dem_glas_ist_offen`; `test_rollladen_abstand_nicht_in_der_hitze_regel` |
+| Stützpunkte | Beschattung: eine der Regeln für eine gültige Liste entfernt oder verschoben (je einzeln); ungültige Liste zählt wie leer | `test_stuetzpunkte_ungueltig`, `test_stuetzpunkte_falsche_form`, `test_stuetzpunkte_bis_5_cm_neben_der_glaslaenge`, `test_stuetzpunkte_grenze_ohne_gleitkommafehler` |
+| Stützpunkte | Beschattung: ein einziger Punkt reicht; genau ganz freies Glas nimmt nicht den niedrigsten Punkt – **erst nicht erkannt** (eigener Lauf), Tests ergänzt | `test_ungueltige_masse_vor_ungueltigen_stuetzpunkten`; `test_stuetzpunkte_genau_ganz_frei_nimmt_den_niedrigsten` |
+| Stützpunkte | Beschattung: Liste nicht sortiert; höchster statt niedrigster ganz freier Punkt; l_F fest; Aufsetzpunkt zählt trotz Stützpunkten | `test_stuetzpunkte_in_beliebiger_reihenfolge`; `test_stuetzpunkte`; `test_stuetzpunkte_mit_glaslaenge_aus_der_eingabe`; `test_stuetzpunkte_ersetzen_aufsetzpunkt_und_glas_endpunkt` |
+| Stützpunkte | Beschattung: Boden-Ziel mit a nicht auf 100 begrenzt; Zahlen als Text nicht umgewandelt – **erst nicht erkannt** (Befund `test-manager`), Tests ergänzt | `test_kante_ueber_dem_glas_ist_offen_boden`; `test_stuetzpunkte_als_text` |
+| Stützpunkte | Beschattung: Tisch-Ziel nicht umgerechnet | `test_tisch_vergleich_mit_stuetzpunkten` |
 
 ## Workflows
 

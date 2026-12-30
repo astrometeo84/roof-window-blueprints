@@ -70,4 +70,19 @@ nicht durch den Nachtmodus. Ihr Ende beendet auch eine Handpause. _Nicht:_ Handp
 Beschattung. **Ausstehend**, bis sie erfolgt ist; **verpasst** nur, wenn zur Öffnungszeit selbst
 eine Pause lief. Auch Öffnen von Hand über 5 % nach einem verpassten Morgen-Öffnen zählt.
 
-**Laibungstiefe d**: Abstand des Glases von der Innenfläche der Schräge, senkrecht zur Schräge.
+**Laibungstiefe d**: Abstand der Innenseite des Glases von der Innenfläche der Schräge, senkrecht zur
+Schräge.
+
+**Sichtbares Glas**: der Teil der Scheibe, durch den von innen Licht fällt, begrenzt von den
+Innenkanten des Fensterrahmens. Alle Glasmaße beziehen sich darauf. _Nicht:_ Rahmen, Außenmaß des
+Fensters oder bestelltes Scheibenmaß.
+
+**Freies Glas**: der Teil des sichtbaren Glases, den der Rollladen nicht abdeckt, senkrecht zum Glas
+gesehen, in cm ab der unteren Innenkante des Rahmens. _Nicht:_ die Stelle, bis zu der schräge Sonne
+reicht.
+
+**Stützpunkt**: gemessenes Paar aus Motorposition (%) und freiem Glas (cm). Dazwischen rechnet der
+Blueprint linear.
+
+**Rollladen-Abstand a**: Abstand von der Innenseite der Lamellen, die zum Glas hin, bis zur Innenseite
+des Glases, senkrecht zum Glas (Glasdicke mitgezählt). _Nicht:_ Laibungstiefe.

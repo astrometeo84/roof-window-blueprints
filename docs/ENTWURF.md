@@ -216,8 +216,8 @@ jeweiligen Schritt.
 | s | entlang der Schräge, ab der Kniestock-Oberkante (Bezugslinie) |
 | b, t, l | Breite (entlang y), Tiefe (entlang x), Länge (entlang der Schräge) |
 | z_K | Kniestockhöhe |
-| s_F, l_F | Glas-Unterkante entlang der Schräge, Glaslänge |
-| y_F, b_F | linke Glaskante, Glasbreite |
+| s_F, l_F | Unterkante des sichtbaren Glases entlang der Schräge, Länge des sichtbaren Glases |
+| y_F, b_F | linke Kante und Breite des sichtbaren Glases |
 | x_S, y_S | Schreibtisch: nähere bzw. linke Kante |
 | t_S, b_S, z_S | Schreibtisch: Tiefe, Breite, Höhe der Platte |
 | x_max | Boden-Ziel: so weit darf der Fleck in den Raum reichen |
@@ -231,11 +231,18 @@ jeweiligen Schritt.
 | z_Ziel | Höhe des Ziels: z_S beim Tisch, 0 beim Boden |
 | x_T, y_T | Punkt, an dem der Strahl die Höhe z_Ziel erreicht |
 | s_Treffer | unterster Glasstreifen s, dessen Strahl das Ziel trifft |
+| a | Rollladen-Abstand: von der Innenseite der Lamellen, die zum Glas hin, bis zur Innenseite des Glases, senkrecht zum Glas |
+| v | Versatz der Lichtkante je Länge Abstand, abhängig vom Sonnenstand |
+| s_Kante | Stelle s, über der die Rollladenkante stehen muss, senkrecht zum Glas gesehen |
 | ΔT | T_außen − T_innen |
-| d | Laibungstiefe: Abstand des Glases von der Innenfläche, senkrecht zur Schräge |
+| d | Laibungstiefe: Abstand der Innenseite des Glases von der Innenfläche, senkrecht zur Schräge |
 | E, G, P, T | Helligkeit (lx), Einstrahlung (W/m²), Leistung, Temperatur |
 
 Großbuchstaben nur für A_f, A_s, P, G, E und T. Positionen in % wie in HA: 0 = zu, 100 = offen.
+
+**Sichtbares Glas** ist der Teil der Scheibe, durch den von innen Licht fällt, begrenzt von den
+Innenkanten des Fensterrahmens. Alle Glasmaße beziehen sich darauf, nicht auf Rahmen, Außenmaß oder
+bestelltes Scheibenmaß.
 
 **Eingänge**
 
@@ -346,11 +353,22 @@ y_T = y − (z − z_Ziel) · sin Δ / tan h      für y = y_F … y_F + b_F
 ```
 
 Alles ist linear in s, die Treffer auf dem Ziel bilden ein Intervall. Der Rollladen kommt von
-oben und deckt bis zum untersten Treffer ab:
+oben und deckt bis zum untersten Treffer ab.
+
+**Rollladen-Abstand:** Der Rollladen liegt um a vor dem Glas, schräge Sonne fällt deshalb unter seiner
+Kante durch. Gerechnet wird mit der Kante statt mit dem Treffer:
 
 ```
-p_Fleck = 100 · (s_Treffer − s_F) / l_F     auf 0 … 100 begrenzt (Boden-Ziel: p_min … 100)
+v        = (sin β · sin h − cos β · cos h · cos Δ) / cos θ
+s_Kante  = s_Treffer + a · v
+p_Fleck  = 100 · (s_Kante − s_F) / l_F      auf 0 … 100 begrenzt (Boden-Ziel: p_min … 100)
 ```
+
+Bei tiefer Sonne ist v negativ, der Rollladen muss weiter zu. Mit a = 0 (Startwert) ändert sich nichts.
+Liegt die Kante unter dem Glas, ist p = 0. Liegt sie darüber, ist p = 100; ein Streifen von höchstens
+a · v am oberen Glasrand bleibt dann frei (in Kauf genommen). Beim Tisch der Beispielmaße und
+a = 10 cm ist das unter 1 cm. Steht der Tisch fast unter dem Fenster und kommt die Sonne von der Seite
+oder von hinten, können es 10 cm und mehr sein. Die Hitze-Regel rechnet ohne a.
 
 Ohne Treffer ist p = 100. Boden-Ziel: z_Ziel = 0, Fläche x ≥ x_max. Raumbreite und Raumtiefe sind
 keine Eingaben: Strahlen auf Seiten- oder Rückwand zählen als Treffer, und der Schatten des Tisches
@@ -374,8 +392,18 @@ unbekannt).
 **5. Ziel**
 
 - keine Sonne → 100; kalt → p_Fleck; warm → min(p_Fleck, p_Hitze).
-- Glasanteil g in die Motorposition umrechnen (Glas-Kalibrierung wie bei CA v2):
-  p_Motor = Aufsetzpunkt + g · (Glas-Endpunkt − Aufsetzpunkt). 100 % und 0 % bleiben Endlagen.
+- Glasanteil g in die Motorposition umrechnen. 100 % und 0 % bleiben Endlagen.
+  - **Mit Stützpunkten:** Liste aus Motorposition (%) und freiem Glas (cm, senkrecht zum Glas
+    gemessen). Gesucht ist die Position zum freien Glas f = g · l_F, linear zwischen den zwei
+    benachbarten Punkten. Bei mehreren Punkten mit 0 cm zählt der höchste, bei mehreren mit ganz
+    freiem Glas der niedrigste. Liegt f über dem größten Wert, gilt dessen Position.
+  - **Ohne Stützpunkte** (leere Liste, Startwert): p_Motor = Aufsetzpunkt + g · (Glas-Endpunkt −
+    Aufsetzpunkt), wie bei CA v2. Mit Stützpunkten zählen Aufsetzpunkt und Glas-Endpunkt nicht.
+  - **Gültig** ist die Liste mit mindestens 2 Punkten, nur Zahlen, Positionen 0–100 ohne Doppelte,
+    einem Punkt mit 0 cm, mit der Position steigendem Glas (gleich nur bei 0 cm und ganz frei) und
+    einem größten Wert höchstens 5 cm neben l_F. Sonst keine Fahrt, im Trace „Stützpunkte ungültig“.
+  - Gesamtziel und Tisch-Ziel nutzen dieselbe Umrechnung.
+
   **Abweichung von CA v2:** Dort fährt die Beschattung bei 0 % Glas nur bis zum Aufsetzpunkt und
   bei 100 % Glas bis zum Glas-Endpunkt, und die Mindestposition begrenzt die Motorposition. Hier
   begrenzt p_min den Glasanteil vor der Umrechnung.
@@ -493,7 +521,7 @@ unbekannt).
 7. `cover.set_cover_position`. Position, Zeitpunkt und Ausgangsposition werden **vor** dem Senden in die
    Helfer geschrieben (ADR-0004).
 
-**Umsetzung:** `min_version: 2025.4.0`; `mode: queued`, `max: 10`, `max_exceeded: silent`; alle Werte erst in `actions:` lesen, weil HA oberste `variables:` und
+**Umsetzung:** `min_version: 2025.7.0`; `mode: queued`, `max: 10`, `max_exceeded: silent`; alle Werte erst in `actions:` lesen, weil HA oberste `variables:` und
 `conditions:` vor dem Warten in der Schlange auswertet; kein `delay` und kein `wait` im Lauf.
 
 Auslöser: ein Minutentakt, der HA-Start, das Neuladen der Automationen und Änderungen von Rollladen,
@@ -506,7 +534,8 @@ Der Blueprint bringt `trace: stored_traces: 60` mit, sonst verdrängt der Minute
 HA in 5 min. Keine Eingabe; `trace:` in der Automation hat Vorrang.
 
 Gebaut wird in vier PRs: 7a Rechnung und Ziel (ohne Fahrt), 7b Fahren am Tag, 7c Handbedienung und
-Fehlversuche, 7d Nachtmodus und Morgen-Öffnen. Neue Pflichteingaben dazwischen sind kein `feat!`, weil
+Fehlversuche, 7d Nachtmodus und Morgen-Öffnen; dazwischen, vor 7c, ein eigener PR für Stützpunkte und
+Rollladen-Abstand. Neue Pflichteingaben dazwischen sind kein `feat!`, weil
 der Blueprint noch nie veröffentlicht war; ein Release gibt es erst nach 7d.
 
 Voraussetzung für 7b: Keine andere Automation steuert den Rollladen (vom Nutzer bestätigt am 22.12.2026).
@@ -526,7 +555,7 @@ das deutlich.
 | Modus | ΔT 5 / 3 K · T_außen 28 / 27 °C · T_innen 23 / 22 °C · mind. 30 min |
 | Hitze | θ_auf 60° · θ_zu 20° · p_min 20 % · Raum leer: bis 0 % |
 | Fleck | x_max 0 (aus) · Schreibtisch x_S, y_S, t_S, b_S, z_S je 0 (aus) |
-| Fenster (Messwerte) | z_K, s_F, y_F, l_F, b_F ohne Startwert (Pflicht) · Laibungstiefe d 0 · Aufsetzpunkt 0 % · Glas-Endpunkt 100 % |
+| Fenster (Messwerte) | z_K, s_F, y_F, l_F, b_F ohne Startwert (Pflicht) · Laibungstiefe d 0 · Aufsetzpunkt 0 % · Glas-Endpunkt 100 % · Stützpunkte leer · Rollladen-Abstand a 0 cm |
 | Fahrten | Änderung 20 % · Abstand 20 min · Schließen für Tisch 10 % und 5 min |
 | Hand | Wartezeit nach Befehl höchstens 120 s · neuer Versuch nach 5 min (höchstens 3 Versuche, fest) · Toleranz 5 % · kurze Pause ab 5 %, bis Raum 30 min leer, höchstens 2 h · lange Pause über 20 %, bis Raum 30 min leer, spätestens zur Öffnungszeit |
 
@@ -543,6 +572,7 @@ Die Schlüssel sind festgelegt (wie in 4.4); eine spätere Umbenennung bricht Ei
 | 7a, Regeln | `helligkeit_schwelle`, `sonne_ein_minuten`, `sonne_aus_minuten`, `delta_t_warm`, `delta_t_kalt`, `aussen_warm`, `aussen_kalt`, `innen_warm`, `innen_kalt`, `modus_minuten`, `winkel_auf`, `winkel_zu`, `mindestposition` |
 | 7a, Maße | `z_k`, `s_f`, `l_f`, `y_f`, `b_f`, `laibungstiefe`, `x_s`, `y_s`, `t_s`, `b_s`, `z_s`, `x_max`, `aufsetzpunkt`, `glas_endpunkt` |
 | 7b | `rollladen`, `fensterkontakt`, `pause`, `automatik`, `oeffnungszeit`, `befehl_position_helfer`, `befehl_zeit_helfer`, `ausgangsposition_helfer`, `fahrt_aenderung`, `fahrt_abstand`, `tisch_aenderung`, `tisch_abstand`, `wartezeit`, `toleranz` |
+| Kalibrierung, vor 7c | `stuetzpunkte`, `rollladen_abstand` |
 | 7c | `empfaenger`, `handpause_helfer`, `versuch_abstand`, `handpause_lang_ab`, `handpause_kurz_stunden`, `raum_leer_minuten` |
 | 7d | `nachtmodus`, `morgen_erfolgt_helfer`, `morgen_verpasst_helfer`, `nacht_erledigt_helfer` |
 
@@ -592,9 +622,20 @@ x_S 2,0 m, t_S 0,8 m, y_S 0,6 m, b_S 1,6 m, z_S 0,75 m; d = 0, wenn nichts ander
 | Boden abgeschaltet, x_max = 0 | 39° / 0° | 100 |
 | Boden (x_max 3,0 m) und Tisch, Präsenz unbekannt | 39° / 0° | 100 |
 | Hitze, Präsenz unbekannt (p_unten = p_min = 20) | 18° / 0° | 36,7 |
+| Tisch, a 10 cm | 39° / 0° | 64,8 |
+| Tisch, a 10 cm | 20° / 0° | 13,6 |
+| Tisch, a 10 cm | 39° / 30° | 74,6 |
+| Tisch, a 10 cm, x_S 1,8 m (ohne a 87,8) | 55° / 0° | 88,6 |
+| Boden, x_max 3,0 m, a 10 cm | 39° / 0° | 68,8 |
 
 Bei der Kalibrierung ist der Eingang 66,5 % gerundet. Rechnet man mit dem ungerundeten Tischwert
 weiter, ergibt sich 63,8 %.
+
+| Stützpunkte (l_F 118 cm) | Glas | erwartet |
+|---|---|---|
+| 10 % = 0 cm, 50 % = 40 cm, 100 % = 120 cm | 20 % | 33,6 % Motor |
+| ebenso | 66,5 % | 74,0 % Motor |
+| zusätzlich 0 % = 0 cm | 20 % | 33,6 % Motor |
 
 | Modus bisher | T_außen / T_innen | erwartet |
 |---|---|---|
@@ -1119,6 +1160,7 @@ scripts/
   check_version.py               # Version im Kopf jedes Blueprints gegen den Tag prüfen
   ha_deploy.py                   # Blueprints aus dem Arbeitsverzeichnis ins echte HA spielen
   skizze_dachfenster.py          # zeichnet docs/bilder/dachfenster-geometrie.svg
+  skizze_messung.py              # zeichnet docs/bilder/rollladen-messung.svg
   flow_beschattung.py            # zeichnet docs/bilder/flow-beschattung.svg (Entscheidungsbaum 4.3)
   run-live-tests.ps1             # startet die Live-Prüfung auf dem Windows-PC (Token per Read-Host)
 tests/

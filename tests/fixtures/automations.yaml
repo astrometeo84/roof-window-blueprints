@@ -126,6 +126,14 @@
       laibungstiefe: 0.25
       aufsetzpunkt: 8
       glas_endpunkt: 92
+      rollladen_abstand: 10
+      stuetzpunkte:
+        - position: 10
+          glas: 0
+        - position: 50
+          glas: 40
+        - position: 100
+          glas: 120
       x_max: 3.0
       x_s: 2.0
       y_s: 0.6

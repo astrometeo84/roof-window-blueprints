@@ -460,7 +460,7 @@ def masse():
     linie([g(0, 0), g(0, 4.4)], "#546E7A", 3)
     text(*g(2.1, -0.75), "Kniestock = Bezug, y entlang", 11.5, True, TUERKIS_TEXT)
     text(*g(0.12, 4.2), "Seitenwand links", 11.5, False, "#546E7A")
-    text(*g(yf + bf + 0.15, 0.62), "Glas (abgedeckt orange)", 11.5, False, "#1565C0", halo=True)
+    text(*g(yf + bf + 0.15, 0.62), "sichtbares Glas (abgedeckt orange)", 11.5, False, "#1565C0", halo=True)
     text(*g(yf + bf + 0.15, 1.45), "Fleck auf Tischhöhe", 11.5, False, "#5D4037", halo=True)
     text(*g(yf + bf + 0.15, 1.75), "gestrichelt: Sonne von rechts (Δ = 30°)", 11.5, False, "#E65100", halo=True)
     linie([g(4.7, 1.0), g(4.7, 0.1)], "#3E2723", 2, pfeil="pfeil-braun")
@@ -485,7 +485,7 @@ def masse():
         ("t", "Er kommt von oben und deckt bis zum untersten Treffer ab:", 11.5, False),
         ("f", "p_Fleck = 100 · (s_Treffer − s_F) / l_F", 12, True),
         ("t", "Boden-Ziel: genauso, mit z_Ziel = 0, Fläche ab x_max, mind. p_min.", 11.5, False),
-        ("t", "Danach Motorposition über Aufsetzpunkt und Glas-Endpunkt.", 11.5, False),
+        ("t", "Bild ohne Rollladen-Abstand a. Danach Motorposition (Kalibrierung).", 11.5, False),
         ("t", "Bild: β 40°, z_K 1,0 m, s_F 0,3 m, l_F 1,18 m, Tisch 2,0–2,8 m,", 11.5, False),
         ("t", f"z_S 0,75 m, h 39°, Δ 0° → p_Fleck ≈ {p_fleck:.1f} %".replace(".", ","), 11.5, True),
         ("t", "Laibung: Das Glas sitzt 20–30 cm hinter der Innenfläche. Der Fleck", 11.5, False),

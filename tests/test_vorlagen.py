@@ -12,10 +12,12 @@ import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
+import yaml
 
 from conftest import (
     BLUEPRINT_ORDNER,
     JETZT,
+    REPO,
     FakeHass,
     FakeState,
     all_inputs,
@@ -1449,6 +1451,22 @@ def _etwa(x):
     return pytest.approx(x, abs=0.06)
 
 
+# Beispiel aus ENTWURF 4.3: (Motorposition %, freies Glas cm).
+PUNKTE = [(10, 0), (50, 40), (100, 120)]
+
+
+def _punkte(paare):
+    return [{"position": p, "glas": g} for p, g in paare]
+
+
+def _motor(bp, glas, **eingaben):
+    """Motorposition zum Glasanteil: der ganze Lauf, das Boden-Ziel steht über p_min genau auf ``glas``."""
+    raum = {"x_max": 0.1, "mindestposition": glas} if glas < 100 else {}
+    w = _werte(bp, _zimmer(39, 0, raum="on" if glas < 100 else "off"), **raum, **eingaben)
+    assert w["ziel"] == glas
+    return w["p_motor_genau"]
+
+
 class TestBeschattungRechnung:
     """Baustein 4.3, Schritte 1–5. Vorlagen direkt aus der Blueprint-Datei."""
 
@@ -1469,6 +1487,12 @@ class TestBeschattungRechnung:
         (39, 0, {"z_k": 0.4, "x_s": 0.2}, 20.7),  # Glasstreifen mit z ≤ z_Ziel
         (39, 0, {"t_s": 0}, 100),
         (39, 0, {"b_s": 0}, 100),
+        (39, 0, {"rollladen_abstand": 10}, 64.8),
+        (20, 0, {"rollladen_abstand": 10}, 13.6),
+        (39, 30, {"rollladen_abstand": 10}, 74.6),
+        (55, 0, {"rollladen_abstand": 10, "x_s": 1.8}, 88.6),   # v positiv
+        (12, 0, {"rollladen_abstand": 10}, 0),    # Kante unter dem Glas
+        (20, -40, {"rollladen_abstand": 10}, 100),              # ohne Treffer bleibt 100
     ])
     def test_tisch(self, schatten, h, delta, extra, erwartet):
         w = _werte(schatten, _zimmer(h, delta, tisch="on"), **extra)
@@ -1480,7 +1504,10 @@ class TestBeschattungRechnung:
         (39, 0, {"x_max": 3.6}, 100),
         (20, 0, {"x_max": 3.0}, 20),              # p_min greift
         (39, 0, {"x_max": 3.0, "laibungstiefe": 0.3}, 65.5),
+        (39, 0, {"x_max": 3.0, "rollladen_abstand": 10}, 68.8),
+        (20, 0, {"x_max": 3.0, "rollladen_abstand": 10}, 20),   # p_min greift auch mit a
         (60, 120, {"x_max": 0.4}, 75.1),          # cos Δ < 0
+        (60, 120, {"x_max": 0.4, "rollladen_abstand": 10}, 87.7),   # v = 1,488: + 12,6
         (39, 0, {"x_max": 0}, 100),
         (39, 0, {}, 100),                         # Startwert x_max = 0: aus
     ])
@@ -1532,6 +1559,68 @@ class TestBeschattungRechnung:
                 assert w["fleck"] == {k: pytest.approx(v, abs=0.11) for k, v in soll.items()}, (h, delta)
                 getroffen += sum(0 < v < 100 for v in soll.values())
         assert getroffen >= 10, "Raster prüft zu wenig echte Zwischenwerte"
+
+    def test_rollladen_abstand_gegen_unabhaengige_rechnung(self, schatten):
+        """Jeden treffenden Strahl zurück bis zur Rollladen-Ebene verfolgen: Dort muss die Kante stehen."""
+        n, a, unten, dazwischen, hoeher = 2000, 0.12, 0, 0, 0
+        schraege = (math.cos(math.radians(BETA)), math.sin(math.radians(BETA)))     # (x, z) je m
+        aussen = (-schraege[1], schraege[0])
+        for h in (12, 20, 33, 47, 62, 80):
+            for delta in (-130, -50, -15, 0, 25, 110):
+                hr, d = math.radians(h), math.radians(delta)
+                sonne = (-math.cos(hr) * math.cos(d), math.sin(hr))                 # zur Sonne hin
+                if sonne[0] * aussen[0] + sonne[1] * aussen[1] <= 0.01:
+                    continue
+                kante = None
+                for i in range(n + 1):
+                    s = 0.3 + 1.18 * i / n
+                    x, z = s * schraege[0], 1.0 + s * schraege[1]
+                    weg = z / math.sin(hr)
+                    if x - weg * sonne[0] < 1.2:
+                        continue
+                    weg = a / (sonne[0] * aussen[0] + sonne[1] * aussen[1])
+                    kx, kz = x + weg * sonne[0], z + weg * sonne[1]
+                    kante = kx * schraege[0] + (kz - 1.0) * schraege[1]
+                    break
+                soll = 100.0 if kante is None else min(100.0, max(0.0, 100 * (kante - 0.3) / 1.18))
+                w = _werte(schatten, _zimmer(h, delta, raum="on"), x_max=1.2, mindestposition=0,
+                           rollladen_abstand=100 * a)
+                assert w["fleck"]["boden"] == pytest.approx(soll, abs=0.1), (h, delta)
+                assert 0 <= w["fleck"]["boden"] <= 100
+                if kante is not None:
+                    unten += kante < 0.3
+                    dazwischen += 0.3 < kante < 1.48
+                    hoeher += kante > s
+        assert unten and dazwischen >= 5 and hoeher, (unten, dazwischen, hoeher)
+
+    def test_kante_ueber_dem_glas_ist_offen(self, schatten):
+        """Hohe Sonne, Treffer knapp unter dem oberen Glasrand: nie über 100 (Rest in Kauf genommen)."""
+        ohne = _werte(schatten, _zimmer(60, 0, tisch="on"), **_tisch_bei(99, 60))
+        mit = _werte(schatten, _zimmer(60, 0, tisch="on"), **_tisch_bei(99, 60), rollladen_abstand=10)
+        assert ohne["fleck"]["tisch"] == _etwa(99) and mit["fleck"]["tisch"] == 100
+
+    def test_kante_ueber_dem_glas_ist_offen_boden(self, schatten):
+        """fleck.boden selbst, denn p_fleck begrenzt schon das Minimum mit dem Tisch-Ziel."""
+        ohne = _werte(schatten, _zimmer(80, 0, raum="on"), x_max=1.45)
+        mit = _werte(schatten, _zimmer(80, 0, raum="on"), x_max=1.45, rollladen_abstand=10)
+        assert 95 < ohne["fleck"]["boden"] < 100 and mit["fleck"]["boden"] == 100
+
+    def test_rollladen_abstand_nicht_in_der_hitze_regel(self, schatten):
+        zimmer = {"h": 40, "delta": 60, "raum": "on", "warm": "on", "aussen": "30.0"}
+        w = _werte(schatten, _zimmer(**zimmer), rollladen_abstand=10)
+        assert w["p_hitze"] == _etwa(56.6)
+
+    def test_rollladen_abstand_bei_streifender_sonne(self, schatten):
+        """sun.sun ist schon weiter als der Sensor aus 4.1: keine Teilung durch 0.
+
+        Bei h = β und Δ = 180° ist cos θ aus sun.sun genau 0, das Attribut des Sensors noch darüber.
+        """
+        hass = _zimmer(BETA, 0, tisch="on", raum="on")
+        hass.set(B["sonneneinfall"], "90", **{**_einfall(BETA, 0), "cos_einfall": 0.0001})
+        hass.set("sun.sun", "above_horizon", elevation=float(BETA), azimuth=(A_F + 180.0) % 360,
+                 next_setting=hass.states["sun.sun"][1]["next_setting"])
+        w = _werte(schatten, hass, x_max=0.1, x_s=0, t_s=20, rollladen_abstand=10)
+        assert w["fleck"] == {"boden": 100, "tisch": 100}
 
     # --- Präsenz -----------------------------------------------------------
     @pytest.mark.parametrize(("zustaende", "erwartet"), [
@@ -1787,9 +1876,7 @@ class TestBeschattungRechnung:
     @pytest.mark.parametrize(("glas", "motor"), [(66.5, 63.9), (20, 24.8), (0, 0), (100, 100)])
     def test_kalibrierung(self, schatten, glas, motor):
         """Eingang gerundet wie in der Tabelle, deshalb die Vorlage einzeln."""
-        w = render(_schritt_vorlage(schatten, "p_motor_genau"), FakeHass(),
-                   ziel=glas, aufsetzpunkt=8, glas_endpunkt=92)
-        assert w == pytest.approx(motor, abs=0.05)
+        assert _motor(schatten, glas, aufsetzpunkt=8, glas_endpunkt=92) == pytest.approx(motor, abs=0.05)
 
     def test_kalibrierung_aus_ungerundetem_tischwert(self, schatten):
         w = _werte(schatten, _zimmer(39, 0, tisch="on"), aufsetzpunkt=8, glas_endpunkt=92)
@@ -1799,6 +1886,118 @@ class TestBeschattungRechnung:
     def test_mindestposition_vor_der_kalibrierung(self, schatten):
         w = _werte(schatten, _zimmer(20, 0, raum="on"), x_max=3.0, aufsetzpunkt=8, glas_endpunkt=92)
         assert w["p_motor_genau"] == pytest.approx(24.8, abs=0.01) and w["p_motor"] == 25
+
+    # --- Stützpunkte ----------------------------------------------------------
+    @pytest.mark.parametrize(("punkte", "glas", "motor"), [
+        (PUNKTE, 20, 33.6), (PUNKTE, 66.5, 74.0),
+        (PUNKTE, 0, 0), (PUNKTE, 100, 100),                                  # Endlagen
+        ([(0, 0), *PUNKTE], 20, 33.6),                                       # höchster Punkt mit 0 cm
+        ([(0, 0), (5, 0), *PUNKTE], 1, 11.18),
+        ([(0, 0), (10, 0), (50, 40), (90, 118), (100, 118)], 99, 89.39),     # niedrigster ganz freier
+        ([(10, 0), (50, 40), (80, 118), (90, 118), (100, 118)], 99, 79.55),
+        ([(10, 0), (50, 40), (90, 114), (100, 114)], 99, 90),                # f über dem größten Wert
+        ([(10, 0), (50, 59), (100, 118)], 50, 50),                           # genau auf einem Punkt
+    ])
+    def test_stuetzpunkte(self, schatten, punkte, glas, motor):
+        assert _motor(schatten, glas, stuetzpunkte=_punkte(punkte)) == pytest.approx(motor, abs=0.05)
+
+    def test_stuetzpunkte_in_beliebiger_reihenfolge(self, schatten):
+        assert _motor(schatten, 20, stuetzpunkte=_punkte(PUNKTE[::-1])) == pytest.approx(33.6, abs=0.05)
+
+    def test_stuetzpunkte_als_text(self, schatten):
+        """In YAML in Anführungszeichen: zählt als Zahl und wird als Zahl sortiert (5 vor 10)."""
+        punkte = [{"position": str(p), "glas": str(g)} for p, g in [(5, 0), *PUNKTE]]
+        assert _motor(schatten, 20, stuetzpunkte=punkte) == pytest.approx(33.6, abs=0.05)
+
+    @pytest.mark.parametrize("quelle", ["anleitung", "fixture"])
+    def test_beispiellisten_sind_gueltig(self, schatten, quelle):
+        """Das Beispiel in der Anleitung und die vollständige Instanz der CI."""
+        if quelle == "anleitung":
+            text = (REPO / "docs" / "anleitung.md").read_text(encoding="utf-8")
+            block, = [b for b in re.findall(r"```yaml\n(.*?)```", text, re.S) if "stuetzpunkte:" in b]
+            e = yaml.safe_load(block)
+        else:
+            text = (REPO / "tests" / "fixtures" / "automations.yaml").read_text(encoding="utf-8")
+            e, = [i["use_blueprint"]["input"] for i in yaml.safe_load(text)
+                  if "stuetzpunkte" in i["use_blueprint"]["input"]]
+        punkte = e["stuetzpunkte"]
+        w = _werte(schatten, _zimmer(), stuetzpunkte=punkte, l_f=e.get("l_f", 1.18))
+        assert w["punkte"] == [[p["position"], p["glas"]] for p in punkte] and w["ziel"] is not None
+
+    def test_stuetzpunkte_ersetzen_aufsetzpunkt_und_glas_endpunkt(self, schatten):
+        assert _motor(schatten, 20, stuetzpunkte=_punkte(PUNKTE), aufsetzpunkt=30, glas_endpunkt=60) == \
+            pytest.approx(33.6, abs=0.05)
+
+    def test_stuetzpunkte_mit_glaslaenge_aus_der_eingabe(self, schatten):
+        """f = g · l_F: 50 % von 0,80 m sind 40 cm."""
+        punkte = _punkte([(10, 0), (50, 40), (100, 80)])
+        assert _motor(schatten, 50, stuetzpunkte=punkte, l_f=0.8) == pytest.approx(50, abs=0.01)
+
+    def test_stuetzpunkte_genau_ganz_frei_nimmt_den_niedrigsten(self, schatten):
+        """96 % von 1,25 m sind genau 120 cm, den größten Wert der Liste."""
+        punkte = _punkte([(10, 0), (80, 120), (100, 120)])
+        assert _motor(schatten, 96, stuetzpunkte=punkte, l_f=1.25) == pytest.approx(80, abs=0.01)
+
+    def test_stuetzpunkte_und_rollladen_abstand_im_ganzen_lauf(self, schatten):
+        w = _werte(schatten, _zimmer(39, 0, tisch="on"), stuetzpunkte=_punkte(PUNKTE), rollladen_abstand=10)
+        assert w["p_motor_genau"] == pytest.approx(72.8, abs=0.06)
+        assert w["p_motor"] == 73 and isinstance(w["p_motor"], int)
+
+    @pytest.mark.parametrize("punkte", [None, {}, {"stuetzpunkte": []}, {"stuetzpunkte": None},
+                                        {"stuetzpunkte": ""}])
+    def test_ohne_stuetzpunkte_wie_bisher(self, schatten, punkte):
+        extra = {"aufsetzpunkt": 8, "glas_endpunkt": 92, **(punkte or {})}
+        w = _werte(schatten, _zimmer(39, 0, tisch="on"), **extra)
+        assert w["p_motor_genau"] == pytest.approx(63.8, abs=0.05) and w["grund"] == "kalt: Fleck-Regel"
+
+    @pytest.mark.parametrize("punkte", [
+        [(10, 0)],                                                # weniger als 2 Punkte
+        [(10, 0), (50, 40), (50, 60), (100, 118)],                # Position doppelt
+        [(0, 0), (0, 0), (100, 118)],
+        [(10, 0), (101, 118)], [(-1, 0), (100, 118)],             # Position außerhalb 0–100
+        [(10, 1), (100, 118)],                                    # kein Punkt mit 0 cm
+        [(5, -2), (10, 0), (100, 118)],                           # weniger als 0 cm
+        [(10, 0), (40, 60), (60, 50), (100, 118)],                # Glas fällt
+        [(10, 0), (40, 50), (60, 50), (100, 118)],                # gleich mitten im Glas
+        [(10, 0), (100, 112.9)], [(10, 0), (100, 123.1)],         # mehr als 5 cm neben l_F
+        [(10, 0), (50, 0)],
+        [(10, 0), (50, "x"), (100, 118)], [(10, 0), (None, 40), (100, 118)],
+        [(10, 0), (50, "nan"), (100, 118)],
+    ])
+    def test_stuetzpunkte_ungueltig(self, schatten, punkte):
+        self._ungueltig(schatten, _punkte(punkte))
+
+    @pytest.mark.parametrize("liste", [
+        [{"position": 10, "glas": 0}, {"position": 100}], [{"position": 10, "glas": 0}, {"glas": 118}],
+        [[10, 0], [100, 118]], ["10", "100"], {"position": 10, "glas": 0}, "10: 0", 7])
+    def test_stuetzpunkte_falsche_form(self, schatten, liste):
+        """Per YAML eingetragen; HA prüft den Inhalt der Eingabe nicht."""
+        self._ungueltig(schatten, liste)
+
+    @staticmethod
+    def _ungueltig(schatten, liste):
+        for zimmer in ({"tisch": "on"}, {"sonne": "off", "lx": DUNKEL}):
+            w, gesendet = _lauf(schatten, _ausfuehrung(_zimmer(**zimmer), pos=50, bezug=50), stuetzpunkte=liste)
+            assert w["ziel"] is None and w["p_motor"] is None and w["p_motor_tisch"] is None
+            assert w["grund"] == "Stützpunkte ungültig" and w["fahrt_grund"] == "kein Ziel, siehe grund"
+            assert _fahrten(gesendet) == []
+
+    @pytest.mark.parametrize("ende", [113, 118, 123])
+    def test_stuetzpunkte_bis_5_cm_neben_der_glaslaenge(self, schatten, ende):
+        w = _werte(schatten, _zimmer(tisch="on"), stuetzpunkte=_punkte([(10, 0), (100, ende)]))
+        assert w["grund"] == "kalt: Fleck-Regel" and w["ziel"] is not None
+
+    @pytest.mark.parametrize("l_f", [n / 100 for n in range(60, 200, 7)])
+    def test_stuetzpunkte_grenze_ohne_gleitkommafehler(self, schatten, l_f):
+        for ende in (round(100 * l_f) - 5, round(100 * l_f) + 5):
+            w = _werte(schatten, _zimmer(), stuetzpunkte=_punkte([(10, 0), (100, ende)]), l_f=l_f)
+            assert w["ziel"] is not None, (l_f, ende)
+
+    def test_ungueltige_masse_vor_ungueltigen_stuetzpunkten(self, schatten):
+        w = _werte(schatten, _zimmer(), stuetzpunkte=_punkte([(10, 0)]), l_f=0.04)
+        assert w["grund"] == "Stützpunkte ungültig", "ein Punkt reicht auch bei winzigem Glas nicht"
+        w = _werte(schatten, _zimmer(), stuetzpunkte=_punkte([(10, 0)]), l_f="x")
+        assert w["grund"] == "Maße des Fensters ungültig"
 
     # --- Ausfall ------------------------------------------------------------
     @pytest.mark.parametrize(("aendern", "grund"), [
@@ -1845,7 +2044,8 @@ class TestBeschattungRechnung:
         w = _werte(schatten, _zimmer(tisch="on"), **extra)
         assert w["ziel"] is None and w["grund"] == "Maße des Fensters ungültig"
 
-    @pytest.mark.parametrize("name", ["x_s", "y_s", "z_s", "t_s", "b_s", "x_max", "laibungstiefe"])
+    @pytest.mark.parametrize("name", ["x_s", "y_s", "z_s", "t_s", "b_s", "x_max", "laibungstiefe",
+                                      "rollladen_abstand"])
     @pytest.mark.parametrize("wert", ["x", None])
     def test_optionales_mass_unbrauchbar_zaehlt_als_null(self, schatten, name, wert):
         zimmer = {"raum": "on", "tisch": "on"}
@@ -1963,6 +2163,14 @@ class TestBeschattungFahrt:
         assert _fahrten(fahrt[2]) == [46]
         ohne = _fahre(schatten, tisch="on", eingaben={**_tisch_bei(45), **e}, pos=55, bezug=55, vor=_min(5))
         assert _fahrten(ohne[2]) == []
+
+    def test_tisch_vergleich_mit_stuetzpunkten(self, schatten):
+        """Dieselbe Umrechnung wie beim Gesamtziel: Glas 40,5 % = 47,79 cm = Motor 54,87 → 55."""
+        e = {**_tisch_bei(40.5), "stuetzpunkte": _punkte(PUNKTE)}
+        _, w, g = _fahre(schatten, tisch="on", eingaben=e, pos=65, bezug=65, vor=_min(5))
+        assert w["p_motor"] == w["p_motor_tisch"] == 55 and _fahrten(g) == [55]
+        _, w, g = _fahre(schatten, tisch="on", eingaben=e, pos=64, bezug=64, vor=_min(5))
+        assert w["p_motor_tisch"] == 55 and _fahrten(g) == []
 
     def test_belegter_tisch_sperrt_die_uebrige_beschattung_nicht(self, schatten):
         """Ein langer Tisch-Abstand darf die normale Fahrt nach 20 min nicht aufhalten."""

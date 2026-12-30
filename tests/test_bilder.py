@@ -9,6 +9,7 @@ eingecheckten Datei entsprechen.
 
 from __future__ import annotations
 
+import runpy
 import subprocess
 import sys
 
@@ -18,6 +19,7 @@ from conftest import REPO
 
 BILDER = {
     "skizze_dachfenster.py": "docs/bilder/dachfenster-geometrie.svg",
+    "skizze_messung.py": "docs/bilder/rollladen-messung.svg",
     "flow_beschattung.py": "docs/bilder/flow-beschattung.svg",
 }
 
@@ -52,3 +54,9 @@ def test_skizze_zeigt_den_pruefwert_aus_dem_entwurf():
     """
     svg = (REPO / BILDER["skizze_dachfenster.py"]).read_text(encoding="utf-8")
     assert "p_Fleck ≈ 66,5 %" in svg
+
+
+def test_messskizze_schraege_sonne_reicht_weiter_als_senkrecht_gesehen():
+    """Bei tiefer Sonne fällt Licht unter der Rollladenkante durch (ENTWURF 4.3, v negativ)."""
+    skizze = runpy.run_path(str(REPO / "scripts" / "skizze_messung.py"))
+    assert skizze["V"] < 0 and skizze["FREI"] < skizze["LICHT"] < skizze["GLAS"]

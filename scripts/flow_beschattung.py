@@ -324,7 +324,7 @@ def zeichnen() -> str:
                    ["nur bei Präsenz und", "Schalter an:", "Boden: Fleck bis x_max,", "  Grenze p_min",
                     "Tisch: kein Strahl, bis 0 %", "p_Fleck = Minimum"],
                    ein=["Modus", "Raum", "Tisch", "Schalter"], aus=["p_Fleck"], symbol="ƒ", rechts=True,
-                   farbe="#6FC26B", status=[("gruen", "Maße einstellbar, mit Laibungstiefe d")])
+                   farbe="#6FC26B", status=[("gruen", "Maße einstellbar, mit Laibungstiefe d und Abstand a")])
     breite4 = max(hitze.b, fleck.b) + 15 + 24
 
     # ---------------- Spalte 5: Ziel ----------------
@@ -332,7 +332,7 @@ def zeichnen() -> str:
     ziel = Knoten(g5x + 15, 150, "Ziel-Position",
                   ["nein: 100 % (offen)", "kalt: p_Fleck", "warm: min(p_Fleck, p_Hitze)", "Motor: Glas-Kalibrierung"],
                   ein=["nein", "p_Hitze", "p_Fleck"], aus=["p_Ziel"], symbol="if", rechts=True,
-                  mindesthoehe=124, status=[("gruen", "Glas-Kalibrierung wie bei CA v2"),
+                  mindesthoehe=124, status=[("gruen", "Kalibrierung: Stützpunkte, sonst wie CA v2"),
                                             ("ring", "100 % und 0 % bleiben Endlagen"),
                                             ("ring", "anders als CA v2: p_min begrenzt den Glasanteil")])
     _, ziel_y = ziel.aus_punkt(0)
@@ -423,7 +423,7 @@ def zeichnen() -> str:
         (None, "Modus: ΔT 5 / 3 K · T_außen 28 / 27 °C · T_innen 23 / 22 °C · mind. 30 min", False),
         (None, "Hitze: θ_auf 60° · θ_zu 20° · p_min 20 % · Raum leer: bis 0 %", False),
         (None, "Fleck: x_max · Schreibtisch x_S, y_S, t_S, b_S, z_S (0 = aus)", False),
-        (None, "Fenster: z_K, s_F, y_F, l_F, b_F, d · Aufsetzpunkt und Glas-Endpunkt", False),
+        (None, "Fenster: z_K, s_F, y_F, l_F, b_F, d, a · Stützpunkte oder Aufsetz-/Glas-Endpunkt", False),
         (None, "Fahrten: Änderung 20 % · Abstand 20 min · Tisch schließen 10 % und 5 min", False),
         (None, "Hand: Wartezeit nach Befehl höchstens 120 s · Toleranz 5 %", False),
         (None, "Handpause, bis Raum 30 min leer: 5–20 % höchstens 2 h, über 20 % bis Öffnungszeit", False),

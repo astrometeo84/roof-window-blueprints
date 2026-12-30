@@ -350,7 +350,7 @@ Wie in der Tabelle „Bezeichnungen“ in ENTWURF 4.3, hier die wichtigsten:
 |---|---|
 | x, y, z | in den Raum ab dem Kniestock; entlang des Kniestocks ab der linken Seitenwand (von innen aufs Fenster geschaut); Höhe über dem Boden |
 | s | entlang der Schräge, ab der Kniestock-Oberkante (Bezugslinie) |
-| z_K; s_F, l_F; y_F, b_F | Kniestockhöhe; Glas-Unterkante und Glaslänge entlang der Schräge; linke Glaskante und Glasbreite |
+| z_K; s_F, l_F; y_F, b_F | Kniestockhöhe; Unterkante und Länge des **sichtbaren** Glases entlang der Schräge; dessen linke Kante und Breite (ohne Rahmen) |
 | x_S, y_S, t_S, b_S, z_S | Schreibtisch: nähere bzw. linke Kante, Tiefe, Breite, Höhe der Platte |
 | x_max | Boden-Ziel: so weit darf der Fleck in den Raum reichen |
 | z_Ziel; x_T, y_T; s_Treffer | z_S beim Tisch, 0 beim Boden; Punkt, an dem der Strahl z_Ziel erreicht; unterster Glasstreifen, dessen Strahl das Ziel trifft |
@@ -358,7 +358,8 @@ Wie in der Tabelle „Bezeichnungen“ in ENTWURF 4.3, hier die wichtigsten:
 | k; θ_auf, θ_zu | Anteil der Hitze-Regel; Einfallswinkel, ab dem sie zu schließen beginnt bzw. p_unten erreicht |
 | g; p_Motor | Glasanteil 0 … 1; Position nach der Glas-Kalibrierung |
 | h, A_s, A_f, β, θ, Δ | wie in Abschnitt 1 und 2; Δ = A_s − A_f |
-| d | Laibungstiefe (Glas hinter der Innenfläche, senkrecht zur Schräge) |
+| d | Laibungstiefe (Innenseite des Glases hinter der Innenfläche, senkrecht zur Schräge) |
+| a; v; s_Kante | Rollladen-Abstand (Innenseite der Lamellen, die zum Glas hin, bis Innenseite des Glases, senkrecht); Versatz der Lichtkante je Länge Abstand; Stelle s, über der die Rollladenkante stehen muss |
 
 Positionen in % wie in HA: **0 = zu, 100 = offen**.
 
@@ -388,11 +389,18 @@ z   = z_K + s · sin β + d · cos β
 x   = s · cos β − d · sin β
 x_T = x + (z − z_Ziel) · cos Δ / tan h
 y_T = y − (z − z_Ziel) · sin Δ / tan h
-p_Fleck = 100 · (s_Treffer − s_F) / l_F
+v        = (sin β · sin h − cos β · cos h · cos Δ) / cos θ
+s_Kante  = s_Treffer + a · v
+p_Fleck  = 100 · (s_Kante − s_F) / l_F
 ```
 
 - Alles ist **linear in s**: Die Treffer auf dem Ziel bilden ein Intervall. Der Rollladen kommt
   von oben und deckt bis zum **untersten** Treffer ab; offen bleibt s_F … s_Treffer.
+- **Rollladen-Abstand a:** Der Rollladen liegt vor dem Glas, schräge Sonne fällt unter seiner Kante
+  durch. Tiefe Sonne: v < 0, weiter zu; hohe Sonne: v > 0. Eingabe in cm, Rechnung in m, Startwert 0
+  (dann s_Kante = s_Treffer). cos θ ist das Attribut `cos_einfall`: Es ist über 0, sobald `strahl` gilt,
+  auch wenn `sun.sun` schon einen Schritt weiter ist. Begrenzt wird erst nach a · v. Ohne Treffer
+  bleibt p = 100. Die Hitze-Regel rechnet ohne a.
 - **Ohne Treffer ist p = 100.** Trifft schon die Glas-Unterkante (s_Treffer = s_F), ist p = 0
   (beim Boden-Ziel dann p_min).
 - Streifen mit z ≤ z_Ziel treffen nicht (sonst rechnet die Formel rückwärts).
@@ -418,8 +426,13 @@ p_Hitze = 100 − (100 − p_unten) · k
 ### Ziel und Glas-Kalibrierung
 
 - keine Sonne → 100; kalt → p_Fleck; warm → min(p_Fleck, p_Hitze).
-- Glasanteil g = Ergebnis in % / 100, umgerechnet in die Motorposition:
-  `p_Motor = Aufsetzpunkt + g · (Glas-Endpunkt − Aufsetzpunkt)`. 100 % und 0 % bleiben Endlagen.
+- Glasanteil g = Ergebnis in % / 100, umgerechnet in die Motorposition. 100 % und 0 % bleiben
+  Endlagen. Gesamtziel und Tisch-Ziel nutzen dieselbe Umrechnung (Variable `motor`).
+  - **Mit Stützpunkten** (Motorposition %, freies Glas cm): Position zu f = g · l_F, linear zwischen
+    den Nachbarpunkten. Mehrere mit 0 cm: der höchste; mehrere ganz frei: der niedrigste; f über dem
+    größten Wert: dessen Position. Aufsetzpunkt und Glas-Endpunkt zählen dann nicht.
+  - **Ohne** (leere Liste): `p_Motor = Aufsetzpunkt + g · (Glas-Endpunkt − Aufsetzpunkt)`.
+  - Ungültige Liste (Regeln in ENTWURF 4.3, Schritt 5): kein Ziel, keine Fahrt.
 - **Abweichung von CA v2:** p_min begrenzt den Glasanteil **vor** der Umrechnung, nicht die
   Motorposition.
 - p_Motor auf ganze Prozent runden, bevor verglichen, gespeichert und gesendet wird.
@@ -469,6 +482,17 @@ Fehlversuche stehen nur in ENTWURF 4.3.
 | Boden abgeschaltet, x_max = 0 | 39° / 0° | 100 |
 | Boden (x_max 3,0 m) und Tisch, Präsenz unbekannt | 39° / 0° | 100 |
 | Hitze, Präsenz unbekannt (p_unten = p_min = 20) | 18° / 0° | 36,7 |
+| Tisch, a 10 cm | 39° / 0° | 64,8 |
+| Tisch, a 10 cm | 20° / 0° | 13,6 |
+| Tisch, a 10 cm | 39° / 30° | 74,6 |
+| Tisch, a 10 cm, x_S 1,8 m (ohne a 87,8) | 55° / 0° | 88,6 |
+| Boden, x_max 3,0 m, a 10 cm | 39° / 0° | 68,8 |
+
+| Stützpunkte (l_F 118 cm) | Glas | erwartet |
+|---|---|---|
+| 10 % = 0 cm, 50 % = 40 cm, 100 % = 120 cm | 20 % | 33,6 % Motor |
+| ebenso | 66,5 % | 74,0 % Motor |
+| zusätzlich 0 % = 0 cm | 20 % | 33,6 % Motor |
 
 - Bei der Kalibrierung ist der Eingang 66,5 % gerundet; mit dem ungerundeten Tischwert ergibt
   sich 63,8 %. Beides ist getestet: 63,9 mit der einzelnen Vorlage, 63,8 im ganzen Lauf.

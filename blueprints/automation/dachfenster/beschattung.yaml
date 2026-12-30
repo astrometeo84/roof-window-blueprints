@@ -39,8 +39,8 @@ blueprint:
   source_url: >-
     https://github.com/astrometeo84/roof-window-blueprints/blob/main/blueprints/automation/dachfenster/beschattung.yaml
   homeassistant:
-    # clamp gibt es seit 2025.4 (Skill sonnengeometrie, Abschnitt 2).
-    min_version: 2025.4.0
+    # Objekt-Selektor mit Feldern (Stützpunkte) seit 2025.7, clamp seit 2025.4.
+    min_version: 2025.7.0
   # Die Namen der Abschnitte stehen nicht in den Einrichtungen. Die Namen der
   # Eingaben sind festgelegt (docs/ENTWURF.md 4.3); umbenennen = feat!:.
   input:
@@ -209,6 +209,7 @@ blueprint:
       input:
         z_k:
           name: Höhe des Kniestocks (z_K)
+          description: Vom Boden bis zu der Kante, an der die Schräge beginnt.
           selector:
             number:
               min: 0
@@ -218,7 +219,9 @@ blueprint:
               mode: box
         s_f:
           name: Glas-Unterkante (s_F)
-          description: Entlang der Schräge, ab der Oberkante des Kniestocks.
+          description: >-
+            Entlang der Schräge, ab der Oberkante des Kniestocks bis zur
+            Unterkante des sichtbaren Glases, nicht bis zum Rahmen.
           selector:
             number:
               min: 0
@@ -228,7 +231,7 @@ blueprint:
               mode: box
         l_f:
           name: Länge des Glases (l_F)
-          description: Entlang der Schräge.
+          description: Entlang der Schräge, nur das sichtbare Glas, ohne Rahmen.
           selector:
             number:
               min: 0.1
@@ -238,7 +241,9 @@ blueprint:
               mode: box
         y_f:
           name: Linke Glaskante (y_F)
-          description: Ab der linken Seitenwand, Blick zum Fenster.
+          description: >-
+            Ab der linken Seitenwand (Blick zum Fenster) bis zur linken Kante
+            des sichtbaren Glases.
           selector:
             number:
               min: 0
@@ -248,6 +253,7 @@ blueprint:
               mode: box
         b_f:
           name: Breite des Glases (b_F)
+          description: Nur das sichtbare Glas, ohne Rahmen.
           selector:
             number:
               min: 0.1
@@ -262,7 +268,9 @@ blueprint:
       input:
         laibungstiefe:
           name: Laibungstiefe (d)
-          description: Abstand des Glases von der Innenfläche der Schräge, senkrecht zur Schräge.
+          description: >-
+            Von der Innenfläche der Schräge bis zur Innenseite des Glases,
+            senkrecht zur Schräge.
           default: 0
           selector:
             number:
@@ -271,9 +279,64 @@ blueprint:
               step: 0.01
               unit_of_measurement: m
               mode: box
+        rollladen_abstand:
+          name: Rollladen-Abstand (a)
+          description: >-
+            Von der Innenseite der Lamellen, die zum Glas hin, bis zur
+            Innenseite des Glases, senkrecht zum Glas (Glasdicke mitgezählt).
+            Damit rechnet die Fleck-Regel ein, dass schräge Sonne unter der
+            Rollladenkante durchfällt. Nur eintragen, wenn die Positionen
+            unten senkrecht zum Glas gemessen sind und nicht danach, wie weit
+            das Licht reicht; sonst zählt der Abstand doppelt.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 50
+              step: 0.1
+              unit_of_measurement: cm
+              mode: box
+        stuetzpunkte:
+          name: Stützpunkte
+          description: >-
+            Wie viel sichtbares Glas bei welcher Position frei ist, senkrecht
+            zum Glas gemessen, in cm ab der unteren Innenkante des Rahmens.
+            Mindestens 2 Punkte, davon einer mit 0 cm und einer mit ganz
+            freiem Glas. Dazwischen rechnet der Blueprint linear. Leer = es
+            gelten Aufsetzpunkt und Glas-Endpunkt. So wird gemessen:
+            docs/anleitung.md.
+          default: []
+          selector:
+            object:
+              multiple: true
+              label_field: position
+              description_field: glas
+              fields:
+                position:
+                  label: Motorposition
+                  required: true
+                  selector:
+                    number:
+                      min: 0
+                      max: 100
+                      step: 1
+                      unit_of_measurement: "%"
+                      mode: box
+                glas:
+                  label: Freies Glas
+                  required: true
+                  selector:
+                    number:
+                      min: 0
+                      max: 510
+                      step: 0.1
+                      unit_of_measurement: cm
+                      mode: box
         aufsetzpunkt:
           name: Aufsetzpunkt
-          description: Motorposition, bei der der Rollladen die Unterkante des Glases erreicht.
+          description: >-
+            Höchste Position, bei der senkrecht gesehen kein sichtbares Glas
+            mehr frei ist. Zählt nur ohne Stützpunkte.
           default: 0
           selector:
             number:
@@ -284,7 +347,9 @@ blueprint:
               mode: box
         glas_endpunkt:
           name: Glas-Endpunkt
-          description: Motorposition, bei der das Glas gerade ganz frei ist.
+          description: >-
+            Niedrigste Position, bei der das sichtbare Glas ganz frei ist.
+            Zählt nur ohne Stützpunkte.
           default: 100
           selector:
             number:
@@ -615,6 +680,8 @@ variables:
   y_f: !input y_f
   b_f: !input b_f
   laibungstiefe: !input laibungstiefe
+  rollladen_abstand: !input rollladen_abstand
+  stuetzpunkte: !input stuetzpunkte
   aufsetzpunkt: !input aufsetzpunkt
   glas_endpunkt: !input glas_endpunkt
   x_max: !input x_max
@@ -751,7 +818,39 @@ actions:
         {{ is_number(z_k) and is_number(s_f) and is_number(y_f)
            and is_number(l_f) and is_number(b_f)
            and l_f | float(0) > 0 and b_f | float(0) > 0 }}
-      rechenbar: "{{ sonnenstand_ok and winkel_ok and masse_ok }}"
+      # Stützpunkte als [Position, cm], nach der Position sortiert; [] = keine
+      # eingetragen, none = ungültig. HA prüft auch den Inhalt der Liste
+      # nicht. Eine falsche Liste verhindert die Fahrt (ADR-0005).
+      punkte: >-
+        {%- set liste = stuetzpunkte or [] %}
+        {%- set z = namespace(ok=liste is sequence, paare=[]) %}
+        {%- for q in (liste if z.ok else []) %}
+          {%- if q is mapping and is_number(q.get('position'))
+                and is_number(q.get('glas')) %}
+            {%- set z.paare = z.paare
+                  + [[q.get('position') | float, q.get('glas') | float]] %}
+          {%- else %}
+            {%- set z.ok = false %}
+          {%- endif %}
+        {%- endfor %}
+        {%- set paare = z.paare | sort %}
+        {%- if z.ok and paare | count > 0 %}
+          {%- set ganz = paare[-1][1] %}
+          {%- set z.ok = paare | count >= 2 and paare[0][1] == 0
+                and paare[0][0] >= 0 and paare[-1][0] <= 100
+                and (ganz - l_f | float(0) * 100) | abs | round(4) <= 5 %}
+          {%- for i in range(1, paare | count) %}
+            {%- set vor = paare[i - 1] %}
+            {%- set q = paare[i] %}
+            {%- if q[0] == vor[0] or q[1] < vor[1]
+                  or (q[1] == vor[1] and q[1] not in [0, ganz]) %}
+              {%- set z.ok = false %}
+            {%- endif %}
+          {%- endfor %}
+        {%- endif %}
+        {{ paare if z.ok else none }}
+      rechenbar: >-
+        {{ sonnenstand_ok and winkel_ok and masse_ok and punkte is not none }}
 
       # belegt | leer | unbekannt. Einer an = belegt; leer nur, wenn alle aus
       # sind. Zweimal dieselbe Vorlage, ein Test prüft beide gleich.
@@ -844,6 +943,9 @@ actions:
       #   x_T hinter der näheren Kante; beim Tisch vor der hinteren Kante,
       #   beim Tisch: rechter Rand des Flecks rechts der linken Tischkante
       #   und linker Rand links der rechten Tischkante.
+      # versatz = a · v: Der Rollladen liegt um a vor dem Glas, seine Kante
+      # muss deshalb neben s_Treffer stehen. cos θ kommt aus cos_einfall und
+      # ist hier sicher über 0 (strahl).
       # Der Boden hat keine Breite und keine Tiefe (ENTWURF 4.3).
       fleck: >-
         {%- set erg = namespace(boden=100, tisch=100) %}
@@ -862,6 +964,9 @@ actions:
           {%- set links = y_f | float %}
           {%- set rechts = links + b_f | float %}
           {%- set x0 = 0 - d * sin(b) %}
+          {%- set versatz = rollladen_abstand | float(0) / 100
+                * (sin(b) * sin(h) - cos(b) * cos(h) * cos(delta))
+                / state_attr(sonneneinfall, 'cos_einfall') | float %}
           {%- for ziel_art in ['boden', 'tisch'] %}
             {%- set tisch = ziel_art == 'tisch' %}
             {%- set aktiv = (schreibtisch == 'belegt' and t_s | float(0) > 0
@@ -893,9 +998,9 @@ actions:
                 {%- endif %}
               {%- endfor %}
               {%- if g.trifft and g.von < g.bis %}
-                {%- set p = 100 * (g.von - unten) / lang %}
+                {%- set p = 100 * (g.von + versatz - unten) / lang %}
                 {%- if tisch %}
-                  {%- set erg.tisch = p | round(4) %}
+                  {%- set erg.tisch = clamp(p, 0, 100) | round(4) %}
                 {%- else %}
                   {%- set erg.boden = clamp(p, mindestposition, 100) | round(4) %}
                 {%- endif %}
@@ -933,35 +1038,55 @@ actions:
         {%- else %}
           100
         {%- endif %}
-      p_motor_genau: >-
-        {%- if ziel is none %}
-          {{ none }}
-        {%- elif 0 < ziel < 100 %}
-          {{ (aufsetzpunkt | float + ziel / 100
-              * (glas_endpunkt | float - aufsetzpunkt | float)) | round(4) }}
-        {%- else %}
-          {{ ziel }}
-        {%- endif %}
+      # Glasanteil → Motorposition, für das Gesamtziel und für das Tisch-Ziel
+      # allein: Nach dem Tisch-Ziel richtet sich, ob die kürzeren Abstände für
+      # den belegten Tisch gelten. Mit Stützpunkten linear zwischen den
+      # Nachbarn: vor[1] < f <= q[1] trifft nur ein Paar und nimmt bei
+      # mehreren Punkten mit 0 cm den höchsten, bei mehreren ganz freien den
+      # niedrigsten. Liegt f über allen, bleibt es beim niedrigsten ganz freien.
+      motor: >-
+        {%- set erg = namespace(gesamt=none, tisch=none) %}
+        {%- for art in ['gesamt', 'tisch'] %}
+          {%- set glas = ziel if art == 'gesamt'
+                else (none if ziel is none or not sonne else fleck.tisch) %}
+          {%- if glas is none or not 0 < glas < 100 %}
+            {%- set z = namespace(p=glas) %}
+          {%- elif punkte | count > 0 %}
+            {%- set f = glas * l_f | float %}
+            {%- set z = namespace(p=(punkte | selectattr(1, 'eq', punkte[-1][1])
+                  | first)[0]) %}
+            {%- for i in range(1, punkte | count) %}
+              {%- set vor = punkte[i - 1] %}
+              {%- set q = punkte[i] %}
+              {%- if vor[1] < f <= q[1] %}
+                {%- set z.p = vor[0] + (q[0] - vor[0])
+                      * (f - vor[1]) / (q[1] - vor[1]) %}
+              {%- endif %}
+            {%- endfor %}
+          {%- else %}
+            {%- set z = namespace(p=aufsetzpunkt | float + glas / 100
+                  * (glas_endpunkt | float - aufsetzpunkt | float)) %}
+          {%- endif %}
+          {%- set wert = none if z.p is none else z.p | round(4) %}
+          {%- if art == 'gesamt' %}
+            {%- set erg.gesamt = wert %}
+          {%- else %}
+            {%- set erg.tisch = wert %}
+          {%- endif %}
+        {%- endfor %}
+        {{ {'gesamt': erg.gesamt, 'tisch': erg.tisch} }}
+      p_motor_genau: "{{ motor.gesamt }}"
       p_motor: >-
-        {{ none if p_motor_genau is none else p_motor_genau | round(0) | int }}
-      # Das Tisch-Ziel allein, ebenso umgerechnet: Danach richtet sich, ob die
-      # kürzeren Abstände für den belegten Tisch gelten.
+        {{ none if motor.gesamt is none else motor.gesamt | round(0) | int }}
       p_motor_tisch: >-
-        {%- if ziel is none or not sonne %}
-          {{ none }}
-        {%- elif 0 < fleck.tisch < 100 %}
-          {{ (aufsetzpunkt | float + fleck.tisch / 100
-              * (glas_endpunkt | float - aufsetzpunkt | float))
-             | round(0) | int }}
-        {%- else %}
-          {{ fleck.tisch | int }}
-        {%- endif %}
+        {{ none if motor.tisch is none else motor.tisch | round(0) | int }}
       # Nur zum Nachsehen im Trace.
       grund: >-
         {%- if not helfer_ok %}Helfer ohne Wert
         {%- elif not sonnenstand_ok %}Sonnenstand fehlt
         {%- elif not winkel_ok %}Einfallswinkel fehlt
         {%- elif not masse_ok %}Maße des Fensters ungültig
+        {%- elif punkte is none %}Stützpunkte ungültig
         {%- elif not (sonne and strahl) %}keine Sonne
         {%- elif warm %}warm: Fleck- und Hitze-Regel
         {%- else %}kalt: Fleck-Regel

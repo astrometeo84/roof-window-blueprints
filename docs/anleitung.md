@@ -416,6 +416,8 @@ Keine andere Automation darf den Rollladen steuern.
 
 ### Einrichten (jetziger Stand)
 
+Braucht Home Assistant ab 2025.7.
+
 1. Die Sensoren „Fläche – Sonneneinfall“ und „Fläche – Helligkeit aus PV“ für die Dachfläche mit dem
    Fenster anlegen (oben).
 2. Schalter und Helfer anlegen (Tabellen unter „Helfer“). **„Automatik Dachfenster“ aus lassen.**
@@ -427,7 +429,8 @@ Keine andere Automation darf den Rollladen steuern.
    - Schritt „Fahrt entscheiden“: `fahren` und `fahrt_grund`.
 
 Ist `ziel` leer (`null`), nennt `grund` die Ursache: „Helfer ohne Wert“ (auch: „Schwelle gekreuzt um“ ohne Datum
-angelegt), „Sonnenstand fehlt“, „Einfallswinkel fehlt“ oder „Maße des Fensters ungültig“.
+angelegt), „Sonnenstand fehlt“, „Einfallswinkel fehlt“, „Maße des Fensters ungültig“ oder „Stützpunkte
+ungültig“ (Regeln unter „Rollladen einmessen“).
 
 Der allererste Lauf setzt die Helfer auf ihre Anfangswerte und fährt nicht. Die Zeitpunkte zeigen danach
 den 01.01.1970, das heißt „keine“.
@@ -483,21 +486,26 @@ Die Automation läuft jede Minute.
 
 ### Maße
 
-Alle Maße in Metern. Die Zeichen stehen im unteren Teil der
+**Sichtbares Glas** ist der Teil der Scheibe, durch den von innen Licht fällt, begrenzt von den Innenkanten
+des Fensterrahmens. Alle Glasmaße beziehen sich darauf, nicht auf Rahmen, Außenmaß oder bestelltes
+Scheibenmaß. Wer mit Rahmen gemessen hat, misst nach.
+
+Alle Maße in Metern, nur der Rollladen-Abstand a und die Stützpunkte in Zentimetern. Die Zeichen stehen im unteren Teil der
 [Skizze](bilder/dachfenster-geometrie.svg).
 
 | Zeichen | Was messen |
 |---|---|
 | z_K | Höhe des Kniestocks über dem Boden, bis zu der Kante, an der die Schräge beginnt |
-| s_F | entlang der Schräge: von dieser Kante bis zur Unterkante des Glases. Die Glaskante dafür rechtwinklig zur Schräge auf die Innenfläche übertragen, nicht die Kante der Verkleidung messen |
-| l_F | entlang der Schräge: Länge des Glases |
-| y_F | von der linken Seitenwand (Blick zum Fenster) bis zur linken Glaskante |
-| b_F | Breite des Glases |
+| s_F | entlang der Schräge: von dieser Kante bis zur Unterkante des sichtbaren Glases, nicht bis zum Rahmen. Die Glaskante dafür rechtwinklig zur Schräge auf die Innenfläche übertragen, nicht die Kante der Verkleidung messen |
+| l_F | entlang der Schräge: Länge des sichtbaren Glases, ohne Rahmen |
+| y_F | von der linken Seitenwand (Blick zum Fenster) bis zur linken Kante des sichtbaren Glases |
+| b_F | Breite des sichtbaren Glases, ohne Rahmen |
 | x_S | waagerecht vom Kniestock bis zur näheren Kante des Schreibtischs |
 | y_S | von der linken Seitenwand bis zur linken Kante des Schreibtischs |
 | t_S, b_S, z_S | Schreibtisch: Tiefe (in den Raum), Breite (entlang des Kniestocks), Höhe der Platte |
 | x_max | waagerecht vom Kniestock: so weit darf der Sonnenfleck am Boden reichen |
-| d | Laibungstiefe: Abstand des Glases von der Innenfläche der Schräge, rechtwinklig zur Schräge gemessen |
+| d | Laibungstiefe: von der Innenfläche der Schräge bis zur Innenseite des Glases, rechtwinklig zur Schräge gemessen |
+| a | Rollladen-Abstand, siehe „Rollladen einmessen“ |
 
 **Laibungstiefe messen.** Das Glas liegt meist 20–30 cm hinter der Innenfläche. Der Fleck fällt
 deshalb tiefer in den Raum: bei 40° Neigung und 30 cm Laibung gut 0,5 m, wenn die Sonne 18° hoch
@@ -507,14 +515,24 @@ Tisch ist dann nicht nötig. Ohne Angabe (0) reicht die Sonne weiter auf den Tis
 Ohne x_max (0) ist das Boden-Ziel aus, ohne Tiefe oder Breite des Schreibtischs das Tisch-Ziel.
 Die Maße des Fensters (z_K, s_F, l_F, y_F, b_F) sind Pflicht.
 
-### Aufsetzpunkt und Glas-Endpunkt einmessen
+### Rollladen einmessen
 
-Für die erste Fahrt ist das nicht nötig: Mit den Startwerten 0 und 100 fährt der Rollladen richtig, nur der
-freie Teil des Glases stimmt nicht genau. Miss sie ein, bevor du prüfst, ob die Sonne wirklich vom
-Schreibtisch wegbleibt.
+Für die erste Fahrt ist das nicht nötig: Mit den Startwerten fährt der Rollladen richtig, nur der freie Teil
+des Glases stimmt nicht genau. Miss ihn ein, bevor du prüfst, ob die Sonne wirklich vom Schreibtisch
+wegbleibt.
 
-1. Fenster schließen, „Automatik Dachfenster“ aus, Rollladen auf 100 % fahren.
-2. Unter Einstellungen → Werkzeuge → Aktionen in Schritten von 5 schließen (95, 90, …):
+![Schnitt durch das Fenster: Rollladen-Abstand a, sichtbares Glas, freies Glas und die Stelle, bis zu der schräge Sonne aufs Glas fällt](bilder/rollladen-messung.svg)
+
+**Immer senkrecht zum Glas messen, nie danach, wie weit das Licht reicht.** Der Rollladen liegt vor dem Glas,
+schräge Sonne fällt unter seiner Kante durch. Das rechnet der Blueprint aus dem Rollladen-Abstand a und dem
+Sonnenstand. Wer nach dem Licht misst **und** a einträgt, rechnet doppelt.
+
+1. **Rollladen-Abstand a** (in cm): von der Innenseite der Lamellen, die zum Glas hin, bis zur Innenseite
+   des Glases, senkrecht zum Glas. Die Glasdicke zählt mit. Das ist der Abstand der Lamellen zur
+   Außenseite des Glases plus die Dicke der Scheibe. **Dafür nie aufs Dach steigen.** Kommst du von innen
+   nicht sicher heran, nimm das Maß aus den Unterlagen des Herstellers oder lass a auf 0.
+2. Fenster schließen, „Automatik Dachfenster“ aus, Rollladen auf 100 % fahren.
+3. Unter Einstellungen → Werkzeuge → Aktionen die Positionen anfahren:
 
    ```yaml
    action: cover.set_cover_position
@@ -524,14 +542,47 @@ Schreibtisch wegbleibt.
      position: 95
    ```
 
-   Von innen aufs Glas schauen. **Glas-Endpunkt** ist die letzte Position, bei der das Glas noch ganz frei
-   ist. Um diese Stelle in Schritten von 1 oder 2 genauer suchen.
-3. Auf 20 % fahren und ebenso weiter schließen. **Aufsetzpunkt** ist die erste Position, bei der unten kein
+4. **Ganz frei:** in Schritten von 5 schließen (95, 90, …), bis oben die Rollladenkante ins sichtbare Glas
+   kommt. Die niedrigste Position, bei der das Glas noch ganz frei ist, notieren, dazu die Länge des
+   sichtbaren Glases in cm. Um diese Stelle in Schritten von 1 oder 2 genauer suchen.
+5. **Dazwischen:** etwa alle 10 bis 20 % anhalten und das freie Glas messen: von der unteren Innenkante des
+   Rahmens am Glas entlang bis zu der Stelle, die senkrecht unter der Rollladenkante liegt. Schau dafür so
+   aufs Glas, dass das Spiegelbild deines Auges genau auf der Rollladenkante liegt.
+6. **0 cm:** weiter schließen und die höchste Position notieren, bei der senkrecht gesehen kein sichtbares
    Glas mehr frei ist. Lichtschlitze zwischen den Lamellen zählen nicht.
-4. Beide Werte in der Automation unter „Laibung und Glas-Kalibrierung“ eintragen.
-5. Kontrolle: auf die Mitte zwischen beiden Werten fahren. Unten soll etwa das halbe Glas frei sein. Weicht
-   es um mehr als 5 % der Glaslänge ab, läuft der Rollladen nicht gleichmäßig, und die Fleck-Regel wird
-   dazwischen ungenau.
+7. In der Automation unter „Laibung und Glas-Kalibrierung“ den Rollladen-Abstand und die Stützpunkte
+   eintragen (je Punkt Motorposition und freies Glas). Neue Einträge beginnen mit 0 und 0: Sieh die Liste
+   danach noch einmal durch, ein vergessener Wert zählt sonst als 0 cm.
+
+So sieht die Liste in YAML aus (Beispielwerte):
+
+```yaml
+rollladen_abstand: 10
+stuetzpunkte:
+  - position: 10
+    glas: 0
+  - position: 50
+    glas: 40
+  - position: 100
+    glas: 120
+```
+
+**Regeln für die Liste.** Passt etwas nicht, fährt der Rollladen nicht, und `grund` im Trace zeigt „Stützpunkte
+ungültig“:
+
+- mindestens 2 Punkte, nur Zahlen, Positionen von 0 bis 100, keine doppelt;
+- ein Punkt mit 0 cm;
+- das freie Glas wächst mit der Position. Gleich bleiben darf es nur bei 0 cm und bei ganz freiem Glas;
+- der größte Wert liegt höchstens 5 cm neben der Länge des Glases l_F.
+
+Die Reihenfolge ist egal. 0 % und 100 % bleiben immer ganz zu und ganz offen.
+
+**Einfacher, aber ungenauer:** Ohne Stützpunkte gelten **Aufsetzpunkt** (die Position aus Schritt 6) und
+**Glas-Endpunkt** (die Position aus Schritt 4); dazwischen rechnet der Blueprint gleichmäßig. Mit
+Stützpunkten zählen die beiden nicht.
+
+**Prüfen:** Im Trace, Schritt „Rechnen“, steht unter `punkte` die gelesene Liste, unter `ziel` der freie Teil
+des Glases in % und unter `p_motor` die Position dazu.
 
 ### Helfer
 

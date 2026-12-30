@@ -841,6 +841,7 @@ BESCHATTUNG_STARTWERTE = {
     "winkel_auf": 60, "winkel_zu": 20, "mindestposition": 20,
     "x_max": 0, "x_s": 0, "y_s": 0, "t_s": 0, "b_s": 0, "z_s": 0,
     "laibungstiefe": 0, "aufsetzpunkt": 0, "glas_endpunkt": 100,
+    "rollladen_abstand": 0, "stuetzpunkte": [],
     "fahrt_aenderung": 20, "fahrt_abstand": 20, "tisch_aenderung": 10, "tisch_abstand": 5,
     "wartezeit": 120, "toleranz": 5,
 }
@@ -896,6 +897,7 @@ def test_beschattung_selektoren(beschattung):
         "°C": {"aussen_warm", "aussen_kalt", "innen_warm", "innen_kalt"},
         "°": {"winkel_auf", "winkel_zu"},
         "%": {"mindestposition", "aufsetzpunkt", "glas_endpunkt", "fahrt_aenderung", "tisch_aenderung", "toleranz"},
+        "cm": {"rollladen_abstand"},
         "m": {"z_k", "s_f", "l_f", "y_f", "b_f", "laibungstiefe", "x_max", "x_s", "y_s", "t_s", "b_s", "z_s"},
     }
     zahlen = {n: f["selector"]["number"] for n, f in e.items() if "number" in f["selector"]}
@@ -903,12 +905,20 @@ def test_beschattung_selektoren(beschattung):
     for einheit, namen in einheiten.items():
         for name in namen:
             assert zahlen[name]["unit_of_measurement"] == einheit, name
+    objekt = e["stuetzpunkte"]["selector"]["object"]
+    assert objekt["multiple"] is True and set(objekt["fields"]) == {"position", "glas"}
+    assert (objekt["label_field"], objekt["description_field"]) == ("position", "glas")
+    felder = {n: f["selector"]["number"] for n, f in objekt["fields"].items()}
+    assert (felder["position"]["min"], felder["position"]["max"]) == (0, 100)
+    assert felder["glas"]["min"] == 0 and felder["glas"]["max"] >= 500, "l_f reicht bis 5 m"
+    assert {n: f["unit_of_measurement"] for n, f in felder.items()} == {"position": "%", "glas": "cm"}
+    assert all(f["required"] is True for f in objekt["fields"].values())
     # l_f und b_f stehen im Nenner bzw. machen das Fenster aus: nie 0.
     assert zahlen["l_f"]["min"] > 0 and zahlen["b_f"]["min"] > 0
 
 
 def test_beschattung_kopf(beschattung):
-    assert beschattung["blueprint"]["homeassistant"]["min_version"] == "2025.4.0"
+    assert beschattung["blueprint"]["homeassistant"]["min_version"] == "2025.7.0"
     assert (beschattung["mode"], beschattung["max"], beschattung["max_exceeded"]) == ("queued", 10, "silent")
     assert beschattung["trace"] == {"stored_traces": 60}
     # Oberste conditions: wertet HA vor dem Warten in der Schlange aus.

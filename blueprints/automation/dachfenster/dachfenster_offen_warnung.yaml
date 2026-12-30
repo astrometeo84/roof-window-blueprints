@@ -141,8 +141,10 @@ blueprint:
         regen_stunden:
           name: Vorhersagezeitraum
           description: >-
-            So viele Stunden der Vorhersage werden betrachtet (ab der laufenden
-            oder nächsten vollen Stunde).
+            Betrachtet werden die laufende Stunde und alle Stunden, die
+            innerhalb dieser Zeit beginnen: um 14:05 mit 2 h also 14, 15 und
+            16 Uhr. Fehlt die laufende Stunde in der Vorhersage (bei Met.no
+            häufig), zählt für sie der Zustand der Wetter-Entität.
           default: 2
           selector:
             number:
@@ -155,7 +157,10 @@ blueprint:
           name: Regenschwelle
           description: >-
             Regen ja, wenn eine Stunde im Zeitraum mindestens so viel Regen
-            bringt (Maximum, nicht Summe).
+            bringt (Maximum, nicht Summe). Fehlt die laufende Stunde in der
+            Vorhersage und meldet die Wetter-Entität gerade Regen, Schnee oder
+            Hagel, gilt das bei jeder Schwelle als Regen: Der Zustand nennt
+            keine Menge.
           default: 0.1
           # min 0.1: Bei 0 gälte „Maximum ≥ 0“ immer, jede Öffnung bekäme eine
           # Regenmeldung (docs/ENTWURF.md 8).
@@ -607,7 +612,12 @@ actions:
               type: hourly
             response_variable: vorhersage
           - if:
-              # Maximum (nicht Summe) der ersten regen_stunden Einträge.
+              # Maximum (nicht Summe) der Stunden, die noch laufen oder innerhalb
+              # von regen_stunden beginnen. Nach datetime, nicht nach der Stelle in
+              # der Liste: Die Met.no-Integration liefert ab der nächsten vollen
+              # Stunde nach dem Abruf, die laufende Stunde fehlt also oft. Dann
+              # zählt für sie der Zustand der Wetter-Entität, bei jeder
+              # regen_schwelle, weil er keine Menge nennt (docs/ENTWURF.md 4.4).
               # Fehlendes oder leeres precipitation (auch null) zählt als 0;
               # fehlt der Eintrag der Entität oder ist forecast leer, kein Regen.
               - alias: Regen angesagt
@@ -618,11 +628,24 @@ actions:
                         else none %}
                   {%- set liste = (e.get('forecast') if e is mapping else none)
                         or [] %}
-                  {%- set mm = liste[:regen_stunden | int]
-                        | map(attribute='precipitation', default=0)
-                        | map('float', 0) | list %}
-                  {{ (mm | max if mm | count > 0 else 0)
-                     >= regen_schwelle | float }}
+                  {%- set jetzt = now().timestamp() %}
+                  {%- set ns = namespace(mm=0, laufende=false) %}
+                  {%- for s in liste %}
+                    {%- set beginn = as_timestamp(s.get('datetime'), none) %}
+                    {%- if beginn is not none and beginn + 3600 > jetzt
+                           and beginn < jetzt + regen_stunden | float * 3600 %}
+                      {%- set ns.mm = [ns.mm, s.get('precipitation') | float(0)]
+                            | max %}
+                      {%- if beginn <= jetzt %}
+                        {%- set ns.laufende = true %}
+                      {%- endif %}
+                    {%- endif %}
+                  {%- endfor %}
+                  {{ ns.mm >= regen_schwelle | float
+                     or (liste | count > 0 and not ns.laufende
+                         and states(wetter) in ['rainy', 'pouring',
+                               'lightning-rainy', 'snowy-rainy', 'snowy',
+                               'hail']) }}
               - alias: Fenster noch offen
                 condition: state
                 entity_id: !input fensterkontakt

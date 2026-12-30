@@ -366,8 +366,9 @@ p_Fleck  = 100 · (s_Kante − s_F) / l_F      auf 0 … 100 begrenzt (Boden-Zie
 
 Bei tiefer Sonne ist v negativ, der Rollladen muss weiter zu. Mit a = 0 (Startwert) ändert sich nichts.
 Liegt die Kante unter dem Glas, ist p = 0. Liegt sie darüber, ist p = 100; ein Streifen von höchstens
-a · v am oberen Glasrand bleibt dann frei (bei a = 10 cm unter 3 cm, in Kauf genommen). Die Hitze-Regel
-rechnet ohne a.
+a · v am oberen Glasrand bleibt dann frei (in Kauf genommen). Beim Tisch der Beispielmaße und
+a = 10 cm ist das unter 1 cm. Steht der Tisch fast unter dem Fenster und kommt die Sonne von der Seite
+oder von hinten, können es 10 cm und mehr sein. Die Hitze-Regel rechnet ohne a.
 
 Ohne Treffer ist p = 100. Boden-Ziel: z_Ziel = 0, Fläche x ≥ x_max. Raumbreite und Raumtiefe sind
 keine Eingaben: Strahlen auf Seiten- oder Rückwand zählen als Treffer, und der Schatten des Tisches

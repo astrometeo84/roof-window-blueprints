@@ -2628,15 +2628,55 @@ class TestBeschattungHand:
         w, _ = _lauf_mit(schatten, hass, {"id": "start"})
         assert _hand(hass) == _vor(hass, _min(30)) and w["fahrt_grund"] == "Handpause"
 
+    # --- Kein Ende während der Fahrt (Höchstdauer und Raum leer gleich) ---------------
+    FAHRT_ENDE = pytest.mark.parametrize(("raum", "pos", "hand"), [
+        ("on", 90, 121), ("off", 90, 60), ("off", 60, 60)], ids=["hoechstdauer", "leer_kurz", "leer_lang"])
+
+    @staticmethod
+    def _in_fahrt(raum, pos, hand, zustand):
+        """Jemand verfährt ihn über HA; die Pause ist gerade abgelaufen."""
+        return _ausfuehrung(_zimmer(raum=raum), pos=pos, bezug=100, hand=_min(hand), zustand=zustand,
+                            seit=_min(0)).seit(RAUM, JETZT - LANGE)
+
     @pytest.mark.parametrize("zustand", ["opening", "closing"])
-    def test_hoechstdauer_beendet_nicht_waehrend_der_fahrt(self, schatten, zustand):
+    @FAHRT_ENDE
+    def test_endet_nicht_waehrend_der_fahrt(self, schatten, raum, pos, hand, zustand):
         """Sonst überführe die Automatik eine gerade erst gewählte Position."""
-        hass = _ausfuehrung(_zimmer(raum="on"), pos=90, bezug=100, hand=_min(121), zustand=zustand, seit=_min(0))
-        _lauf_mit(schatten, hass)
-        assert _hand(hass) == _vor(hass, _min(121)) and _zahl(hass, "befehl_position_helfer") == 100
-        hass.jetzt += _min(1)
-        _lauf_mit(schatten, hass, _stelle(hass, 85))
+        hass = self._in_fahrt(raum, pos, hand, zustand)
+        for sekunden in (0, 40):      # auch wenn die Fahrt länger dauert als die Wartezeit
+            hass.jetzt = JETZT + timedelta(seconds=sekunden)
+            _lauf_mit(schatten, hass, wartezeit=30)
+            assert _hand(hass) == _vor(hass, _min(hand) + timedelta(seconds=sekunden))
+            assert _zahl(hass, "befehl_position_helfer") == 100
+        _lauf_mit(schatten, hass, _stelle(hass, 80), wartezeit=30)
         assert _hand(hass) == hass.jetzt.timestamp() and _zahl(hass, "befehl_position_helfer") == 100
+
+    @FAHRT_ENDE
+    def test_position_kommt_erst_nach_dem_ende_der_fahrt(self, schatten, raum, pos, hand):
+        """Erst „open“ mit der alten Position, die neue in einer zweiten Meldung."""
+        hass = self._in_fahrt(raum, pos, hand, "closing")
+        hass.jetzt += _min(1)
+        _lauf_mit(schatten, hass, _stelle(hass, pos))
+        assert _hand(hass) > 0 and _zahl(hass, "befehl_position_helfer") == 100
+        hass.jetzt += _min(1)
+        _lauf_mit(schatten, hass, _stelle(hass, 80))
+        assert _hand(hass) == hass.jetzt.timestamp() and _zahl(hass, "befehl_position_helfer") == 100
+
+    @pytest.mark.parametrize(("sekunden", "ende"), [(119, False), (120, True)])
+    @FAHRT_ENDE
+    def test_endet_nach_fahrt_und_wartezeit(self, schatten, raum, pos, hand, sekunden, ende):
+        """Blieb die Position gleich, endet sie dann ohne weiteres Verstellen."""
+        hass = self._in_fahrt(raum, pos, hand, "closing")
+        _stelle(hass, pos)
+        hass.jetzt += timedelta(seconds=sekunden)
+        _lauf_mit(schatten, hass)
+        assert (_hand(hass) == 0) is ende
+
+    @pytest.mark.parametrize("zustand", ["opening", "closing"])
+    def test_oeffnungszeit_beendet_auch_waehrend_der_fahrt(self, schatten, zustand):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=60, bezug=100, hand=_min(1), zustand=zustand, oeffnung=(12, 0))
+        _lauf_mit(schatten, hass)
+        assert (_hand(hass), _zahl(hass, "befehl_position_helfer")) == (0, -1)
 
     # --- Ende: Raum leer --------------------------------------------------------------
     @pytest.mark.parametrize(("raum_seit", "hand", "eingaben", "ende"), [
@@ -2748,10 +2788,12 @@ class TestBeschattungHand:
         _lauf_mit(schatten, hass)
         assert _hand(hass) > 0
 
-    @pytest.mark.parametrize("zustand", ["unavailable", "opening"])
-    def test_ende_ohne_sichere_position(self, schatten, zustand):
-        """Erst die erste sichere Position danach ist der Bezug."""
-        hass = _ausfuehrung(_zimmer(), pos=60, bezug=100, hand=_min(60), zustand=zustand).seit(RAUM, JETZT - LANGE)
+    @pytest.mark.parametrize(("zustand", "oeffnung"), [
+        ("unavailable", (7, 0)), ("unavailable", (11, 30)), ("opening", (11, 30))])
+    def test_ende_ohne_sichere_position(self, schatten, zustand, oeffnung):
+        """Erst die erste sichere Position danach ist der Bezug (Ende durch Raum leer oder Öffnungszeit)."""
+        hass = _ausfuehrung(_zimmer(), pos=60, bezug=100, hand=_min(60), zustand=zustand,
+                            oeffnung=oeffnung).seit(RAUM, JETZT - LANGE)
         _lauf_mit(schatten, hass)
         assert (_hand(hass), _zahl(hass, "befehl_position_helfer")) == (0, -1)
         hass.set(B["rollladen"], "open", current_position=60).seit(B["rollladen"], hass.jetzt)

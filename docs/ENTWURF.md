@@ -495,7 +495,9 @@ unbekannt).
    nicht läuft oder der Rollladen nicht verfügbar ist. „Raum 30 min leer“ zählt frühestens ab dem
    Verstellen. Die Handpause zählt ab dem Lauf, der die Verstellung erkennt, wegen der Wartezeit bis zu
    etwa 3 min danach. Als erneutes Verstellen gilt eine Änderung um mehr als 2 % gegenüber der zuletzt
-   gemeldeten Position, auch während der Wartezeit.
+   gemeldeten Position, auch während der Wartezeit. Sind die Höchstdauer oder „Raum 30 min leer“ erreicht,
+   während der Rollladen fährt, endet die Handpause frühestens nach der Fahrt. Hat sich die Position um
+   mehr als 2 % geändert, gilt das als erneutes Verstellen.
    Fällt ein Präsenzsensor aus oder startet Home Assistant neu, beginnt „Raum 30 min leer“ von vorn.
    „Nächste Öffnungszeit“ richtet sich nach dem aktuellen Wert des Helfers.
 

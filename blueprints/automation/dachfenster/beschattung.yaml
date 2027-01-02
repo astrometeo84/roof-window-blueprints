@@ -1270,17 +1270,21 @@ actions:
       # Zurückgestellt: Der letzte Befehl bleibt der Bezug. In jedem anderen
       # Fall wird die aktuelle Position der Bezug.
       hand_zurueck: "{{ hand_seit > 0 and bestaetigt }}"
-      # Höchstdauer nicht während der Fahrt: position ist dann noch die alte,
-      # und eine gerade gewählte neue Position würde gleich überfahren.
+      # „Raum leer“ und Höchstdauer zählen nicht während der Fahrt und nicht
+      # gleich danach: position kann dann noch die alte sein, und eine gerade
+      # gewählte neue Position würde überfahren.
       hand_vorbei: >-
         {{ hand_seit > 0 and not hand_zurueck
            and (pausiert or bezug_alt < 0 or hand_seit < letzte_oeffnung
-                or (raum == 'leer' and jetzt - ([hand_seit, raum_leer_seit] | max)
-                    >= raum_leer_minuten | float * 60)
-                or (position is not none and not faehrt
-                    and (position - bezug_alt) | abs <= handpause_lang_ab | float
-                    and jetzt - hand_seit
-                        >= handpause_kurz_stunden | float * 3600)) }}
+                or (not faehrt and seit_rollladen >= wartezeit | float
+                    and ((raum == 'leer'
+                          and jetzt - ([hand_seit, raum_leer_seit] | max)
+                              >= raum_leer_minuten | float * 60)
+                         or (position is not none
+                             and (position - bezug_alt) | abs
+                                 <= handpause_lang_ab | float
+                             and jetzt - hand_seit
+                                 >= handpause_kurz_stunden | float * 3600)))) }}
       handpause: "{{ hand_seit > 0 and not hand_zurueck and not hand_vorbei }}"
       # Nur die Uhrzeit zählt; ein Helfer mit Datum geht auch.
       nach_oeffnungszeit: >-

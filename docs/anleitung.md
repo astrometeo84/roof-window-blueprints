@@ -399,8 +399,9 @@ welcher Zweig lief. Bei der Regenprüfung steht dort auch die Antwort der Vorher
 ## Beschattung
 
 > **Bei Frost den Schalter „Automatik Dachfenster“ aus lassen.** Der Blueprint erkennt Eis und Schnee nicht.
-> War der Schalter schon vor der Öffnungszeit aus, bleibt ein geschlossener Rollladen auch nach dem
-> Einschalten zu, bis du ihn von Hand öffnest, sonst bis zur nächsten Öffnungszeit.
+> War er zur Öffnungszeit schon aus, bleibt ein geschlossener Rollladen auch nach dem Einschalten zu, bis
+> du ihn von Hand öffnest, sonst bis zur nächsten Öffnungszeit. Schaltest du noch vor der Öffnungszeit ein,
+> öffnet er wie jeden Morgen.
 
 Am Tag folgt der Rollladen der Sonne, mit dem Nachtmodus schließt er, ab der Öffnungszeit öffnet er wieder.
 
@@ -615,7 +616,7 @@ und im Blueprint stehen die Helfer ohne diesen Zusatz am Anfang; „Dachfenster 
 | Öffnungszeit | Datum und/oder Uhrzeit | hausweit, **nur Uhrzeit** | `mdi:weather-sunset-up` | Öffnungszeit |
 | Nachtmodus | Schalter | hausweit, an = einmal schließen | `mdi:weather-night` | Nachtmodus-Helfer |
 
-Ein neuer Helfer „Öffnungszeit“ steht auf 00:00. Stell ihn gleich ein, sonst kann der Rollladen um Mitternacht
+Ein neuer Helfer „Öffnungszeit“ steht auf 00:00. Stell ihn gleich ein, sonst kann der Rollladen nachts
 öffnen.
 
 Pause, Öffnungszeit und Nachtmodus sind dieselben wie für Cover Automation v2; gibt es sie schon, die vorhandenen
@@ -689,7 +690,8 @@ einschalten.
   erledigt ist, gibt es keine Handpause. Den Pause-Schalter erst nach der Öffnungszeit einzuschalten,
   verschiebt das Öffnen nur.
 - **Öffnungszeit für morgen ändern:** erst nach Sonnenuntergang. Stellst du tagsüber eine Uhrzeit ein, die
-  nach dem heutigen Morgen-Öffnen liegt, folgt heute ein zweites, auch in einer Handpause.
+  nach dem heutigen Morgen-Öffnen liegt, folgt heute ein zweites, auch in einer Handpause
+  oder nach einem verpassten Morgen-Öffnen.
 - **Fensterkontakt ohne Wert** (z. B. leere Batterie): Der Rollladen fährt dann nicht, auch nachts
   nicht.
 

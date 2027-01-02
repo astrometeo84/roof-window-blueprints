@@ -8,8 +8,8 @@
 # Die Tests in tests/test_vorlagen.py rendern die Vorlagen unten direkt aus
 # dieser Datei; was hier als Kommentar begründet ist, bitte nicht „aufräumen“.
 #
-# Stand PR 7b: Rechnung, Ziel und Fahren am Tag. Handbedienung, Fehlversuche
-# (7c), Nachtmodus und Morgen-Öffnen (7d) fehlen noch.
+# Stand PR 7c: Rechnung, Ziel, Fahren am Tag, Handbedienung und Fehlversuche.
+# Nachtmodus und Morgen-Öffnen (7d) fehlen noch.
 blueprint:
   name: Dachfenster – Beschattung
   description: >-
@@ -18,10 +18,11 @@ blueprint:
     Sonnenfleck am Boden, die **Hitze-Regel** schützt bei Wärme.
 
 
-    **Im Aufbau, noch nicht für den Dauerbetrieb.** Dieser Stand fährt am Tag,
-    erkennt aber keine Handbedienung, wiederholt nicht ausgeführte Befehle ohne
-    Obergrenze und kennt den Nachtmodus nicht. Lass den Schalter „Automatik
-    Dachfenster“ außerhalb von Tests aus, bei Frost immer.
+    **Im Aufbau, noch nicht für den Dauerbetrieb.** Dieser Stand fährt am Tag
+    und lässt dir nach einer Verstellung von Hand den Vortritt, kennt aber den
+    Nachtmodus nicht: Er schließt abends nicht und öffnet ab der Öffnungszeit.
+    Lass den Schalter „Automatik Dachfenster“ außerhalb von Tests aus, bei
+    Frost immer.
 
 
     Warum er fährt oder nicht, steht im Trace unter „Geänderte Variablen“
@@ -202,6 +203,13 @@ blueprint:
             entity:
               filter:
                 - domain: input_number
+        handpause_helfer:
+          name: Helfer „Handpause seit“
+          description: input_datetime mit Datum UND Uhrzeit, je Fenster ein eigener.
+          selector:
+            entity:
+              filter:
+                - domain: input_datetime
     fenster:
       name: Maße des Fensters
       icon: mdi:window-closed-variant
@@ -651,6 +659,70 @@ blueprint:
               step: 1
               unit_of_measurement: "%"
               mode: box
+    hand:
+      name: Handbedienung und nicht ausgeführte Befehle
+      icon: mdi:hand-back-right-outline
+      collapsed: true
+      input:
+        handpause_lang_ab:
+          name: Lange Handpause über
+          description: >-
+            Weicht der Rollladen weiter vom letzten Befehl der Automatik ab,
+            ruht sie, bis der Raum leer ist, spätestens bis zur nächsten
+            Öffnungszeit. Darunter gilt zusätzlich die Höchstdauer unten.
+          default: 20
+          selector:
+            number:
+              min: 5
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+              mode: box
+        handpause_kurz_stunden:
+          name: Kurze Handpause höchstens
+          default: 2
+          selector:
+            number:
+              min: 0.1
+              max: 24
+              step: 0.1
+              unit_of_measurement: h
+              mode: box
+        raum_leer_minuten:
+          name: Handpause endet, wenn der Raum so lange leer ist
+          description: Zählt frühestens ab dem Verstellen. Braucht „Raum belegt“.
+          default: 30
+          selector:
+            number:
+              min: 1
+              max: 240
+              step: 1
+              unit_of_measurement: min
+              mode: box
+        versuch_abstand:
+          name: Neuer Versuch nach einem nicht ausgeführten Befehl
+          description: Frühestens so lange nach dem letzten. Nach 3 Versuchen ohne Wirkung hört die Automatik auf.
+          default: 5
+          selector:
+            number:
+              min: 1
+              max: 60
+              step: 1
+              unit_of_measurement: min
+              mode: box
+        empfaenger:
+          name: Empfänger der Meldung (optional)
+          description: >-
+            Geräte mit der Companion-App. Sie bekommen eine Meldung, wenn der
+            Rollladen 3 Befehle nicht ausgeführt hat. Leer = keine Meldung; die
+            Automatik hört trotzdem auf, `fahrt_grund` im Trace zeigt „Stopp
+            nach 3 Versuchen“.
+          default: []
+          selector:
+            device:
+              multiple: true
+              filter:
+                - integration: mobile_app
 
 mode: queued
 max: 10
@@ -711,12 +783,18 @@ variables:
   befehl_position_helfer: !input befehl_position_helfer
   befehl_zeit_helfer: !input befehl_zeit_helfer
   ausgangsposition_helfer: !input ausgangsposition_helfer
+  handpause_helfer: !input handpause_helfer
   fahrt_aenderung: !input fahrt_aenderung
   fahrt_abstand: !input fahrt_abstand
   tisch_aenderung: !input tisch_aenderung
   tisch_abstand: !input tisch_abstand
   wartezeit: !input wartezeit
   toleranz: !input toleranz
+  handpause_lang_ab: !input handpause_lang_ab
+  handpause_kurz_stunden: !input handpause_kurz_stunden
+  raum_leer_minuten: !input raum_leer_minuten
+  versuch_abstand: !input versuch_abstand
+  empfaenger: !input empfaenger
 
 # Helligkeit, Einfallswinkel, Sonnenstand und Temperaturen lösen absichtlich
 # nicht aus: Die PV-Leistung ändert sich alle paar Sekunden, und jede Änderung
@@ -783,7 +861,10 @@ actions:
         {{ has_value(befehl_position_helfer) and has_value(befehl_zeit_helfer)
            and has_value(ausgangsposition_helfer)
            and state_attr(befehl_zeit_helfer, 'has_date') is true
-           and state_attr(befehl_zeit_helfer, 'has_time') is true }}
+           and state_attr(befehl_zeit_helfer, 'has_time') is true
+           and has_value(handpause_helfer)
+           and state_attr(handpause_helfer, 'has_date') is true
+           and state_attr(handpause_helfer, 'has_time') is true }}
       grenzen_ok: >-
         {{ fahrhelfer_ok
            and state_attr(befehl_position_helfer, 'min') | float(0) <= -1
@@ -1092,7 +1173,7 @@ actions:
         {%- else %}kalt: Fleck-Regel
         {%- endif %}
 
-  # 6. Ausführung am Tag (ENTWURF 4.3). fahrt_grund nennt den ersten Punkt, der
+  # 6. Ausführung (ENTWURF 4.3, noch ohne Nachtmodus). fahrt_grund nennt den ersten Punkt, der
   # eine Fahrt verhindert; die Reihenfolge entscheidet nur über die Anzeige.
   - alias: Fahrt entscheiden
     variables:
@@ -1124,6 +1205,87 @@ actions:
       wartet: >-
         {{ not bestaetigt and (seit_befehl < wartezeit | float
                                or seit_rollladen < wartezeit | float) }}
+      # Letzte Öffnungszeit als Zeitstempel: heute, sonst gestern. In Ortszeit
+      # gerechnet, damit sie bei der Zeitumstellung auf der Uhrzeit bleibt.
+      letzte_oeffnung: >-
+        {%- set o = now().replace(
+              hour=state_attr(oeffnungszeit, 'hour') | int(0),
+              minute=state_attr(oeffnungszeit, 'minute') | int(0),
+              second=0, microsecond=0) %}
+        {{ as_timestamp(o if o <= now() else o - timedelta(days=1)) | int }}
+
+      # Nicht ausgeführte Befehle (ADR-0004). Der Helfer trägt vorn die
+      # Position vor dem ersten Versuch, hinter dem Komma die Fehlversuche.
+      ausgang_alt: "{{ states(ausgangsposition_helfer) | float(0) }}"
+      ausgang_basis: "{{ ausgang_alt | int }}"
+      versuche: "{{ ((ausgang_alt - ausgang_basis) * 10) | round(0) | int }}"
+      # Die nächste Öffnungszeit hebt den Stopp auf. Der Bezug beginnt dann
+      # neu; sonst zählte der alte Befehl als erster von drei neuen Versuchen.
+      stopp_frei: >-
+        {{ versuche >= 3 and not pausiert and befehl_zeit_alt < letzte_oeffnung }}
+      hand_roh: "{{ state_attr(handpause_helfer, 'timestamp') | float(0) }}"
+      # In der Zukunft (Uhr verstellt) zählt wie „keine“.
+      hand_alt: "{{ hand_roh if 0 < hand_roh <= jetzt else 0 }}"
+      # Ausgangsposition gleich Bezug heißt: Der Befehl war bestätigt, oder
+      # eine Handpause hat begonnen. Eine Abweichung ist dann Handbedienung.
+      nicht_ausgefuehrt: >-
+        {{ bezug_alt >= 0 and position is not none and not pausiert
+           and not faehrt and not wartet and not bestaetigt and hand_alt == 0
+           and not stopp_frei and ausgang_basis != bezug_alt
+           and (position - ausgang_basis) | abs <= 2 }}
+      # Der dritte Versuch blieb ohne Wirkung: Zähler auf 3 und Meldung.
+      stopp_neu: "{{ nicht_ausgefuehrt and versuche == 2 }}"
+      stopp: "{{ nicht_ausgefuehrt and versuche >= 2 }}"
+
+      # Handbedienung: Abweichung vom letzten Befehl. Erneutes Verstellen zeigt
+      # nur der Auslöser (alte und neue Position), auch in der Wartezeit: Der
+      # Auslöser kommt nicht wieder.
+      hand_beginn: >-
+        {{ hand_alt == 0 and bezug_alt >= 0 and position is not none
+           and not pausiert and not faehrt and not wartet and not bestaetigt
+           and not nicht_ausgefuehrt and not stopp_frei }}
+      hand_erneut: >-
+        {%- set t = trigger | default({}) %}
+        {%- set z = namespace(alt=none, neu=none) %}
+        {%- if hand_alt > 0 and t.get('id') == 'rollladen'
+              and t.get('from_state') and t.get('to_state') %}
+          {%- set z.alt = t.from_state.attributes.get('current_position') %}
+          {%- set z.neu = t.to_state.attributes.get('current_position') %}
+        {%- endif %}
+        {{ is_number(z.alt) and is_number(z.neu)
+           and (z.neu | float(0) - z.alt | float(0)) | abs > 2 }}
+      hand_seit: "{{ jetzt if hand_beginn or hand_erneut else hand_alt }}"
+      # Seit wann der ganze Raum leer ist; nach einem Neustart oder Ausfall
+      # eines Sensors von vorn, weil last_changed dann neu beginnt.
+      raum_leer_seit: >-
+        {%- set ids = ([raum_belegt] if raum_belegt is string
+              else raum_belegt or []) | select | list %}
+        {%- set z = namespace(seit=0) %}
+        {%- if raum == 'leer' %}
+          {%- for id in ids %}
+            {%- set z.seit = [z.seit, as_timestamp(states[id].last_changed) | int] | max %}
+          {%- endfor %}
+        {%- endif %}
+        {{ z.seit }}
+      # Zurückgestellt: Der letzte Befehl bleibt der Bezug. In jedem anderen
+      # Fall wird die aktuelle Position der Bezug.
+      hand_zurueck: "{{ hand_seit > 0 and bestaetigt }}"
+      # „Raum leer“ und Höchstdauer zählen nicht während der Fahrt und nicht
+      # gleich danach: position kann dann noch die alte sein, und eine gerade
+      # gewählte neue Position würde überfahren.
+      hand_vorbei: >-
+        {{ hand_seit > 0 and not hand_zurueck
+           and (pausiert or bezug_alt < 0 or hand_seit < letzte_oeffnung
+                or (not faehrt and seit_rollladen >= wartezeit | float
+                    and ((raum == 'leer'
+                          and jetzt - ([hand_seit, raum_leer_seit] | max)
+                              >= raum_leer_minuten | float * 60)
+                         or (position is not none
+                             and (position - bezug_alt) | abs
+                                 <= handpause_lang_ab | float
+                             and jetzt - hand_seit
+                                 >= handpause_kurz_stunden | float * 3600)))) }}
+      handpause: "{{ hand_seit > 0 and not hand_zurueck and not hand_vorbei }}"
       # Nur die Uhrzeit zählt; ein Helfer mit Datum geht auch.
       nach_oeffnungszeit: >-
         {{ now().hour * 60 + now().minute
@@ -1153,38 +1315,48 @@ actions:
         {%- elif position is none %}Rollladen nicht verfügbar
         {%- elif faehrt %}Rollladen fährt gerade
         {%- elif wartet %}wartet auf die Position
+        {%- elif stopp %}Stopp nach 3 Versuchen
+        {%- elif handpause %}Handpause
         {%- elif not is_state(fensterkontakt, 'off') %}Fenster offen
         {%- elif p_motor is none %}kein Ziel, siehe grund
         {%- elif position == p_motor or (bestaetigt and bezug_alt == p_motor) %}am Ziel
         {%- elif p_motor > position and not nach_oeffnungszeit %}vor der Öffnungszeit
         {%- elif p_motor > position and not vor_untergang %}nach Sonnenuntergang
+        {%- elif nicht_ausgefuehrt and (genug_aenderung or tisch_fahrt) %}
+          {{- 'Fahrt' if seit_befehl >= versuch_abstand | float * 60
+              else 'neuer Versuch wartet' }}
         {%- elif tisch_fahrt and seit_befehl >= tisch_abstand | float * 60 %}Fahrt
         {%- elif not (genug_aenderung or tisch_fahrt) %}Änderung zu klein
         {%- elif genug_aenderung and seit_befehl >= fahrt_abstand | float * 60 %}Fahrt
         {%- else %}Abstand zur letzten Fahrt
         {%- endif %}
       fahren: "{{ fahrt_grund == 'Fahrt' }}"
-      # −1 = kein Bezug: solange eine Pause läuft. Danach wird die erste
-      # sichere Position der Bezug, auch bei offenem Fenster.
+      # −1 = kein Bezug: solange eine Pause läuft, am Ende einer Handpause und
+      # wenn die Öffnungszeit den Stopp aufhebt. Danach wird die erste sichere
+      # Position der Bezug, auch bei offenem Fenster.
+      ohne_bezug: "{{ bezug_alt < 0 or pausiert or hand_vorbei or stopp_frei }}"
       neuer_bezug: >-
-        {{ bezug_alt < 0 and not erster_lauf and not pausiert
+        {{ ohne_bezug and not erster_lauf and not pausiert
            and position is not none and not faehrt and not wartet }}
       bezug: >-
         {%- if fahren %}{{ p_motor }}
-        {%- elif pausiert %}-1
         {%- elif neuer_bezug %}{{ position }}
+        {%- elif ohne_bezug %}-1
         {%- else %}{{ bezug_alt }}
         {%- endif %}
       befehl_zeit: >-
         {{ jetzt if fahren else (0 if erster_lauf else befehl_zeit_alt) }}
-      # Beim Senden die Position davor (ADR-0004), nach der Bestätigung der
-      # Befehl. Daran erkennt 7c einen nicht ausgeführten Befehl.
-      ausgang_alt: "{{ states(ausgangsposition_helfer) | float(0) }}"
+      # Beim Senden die Position davor (ADR-0004), nach der Bestätigung und in
+      # der Handpause der Befehl. Ein weiterer Versuch zählt nur hoch; der
+      # dritte erfolglose zusammen mit dem Stopp.
       ausgang: >-
-        {%- if fahren or neuer_bezug %}{{ position }}
-        {%- elif bestaetigt and not pausiert %}{{ bezug_alt }}
+        {%- if (fahren and nicht_ausgefuehrt) or stopp_neu %}
+          {{- (ausgang_basis + (versuche + 1) / 10) | round(1) }}
+        {%- elif fahren or neuer_bezug %}{{ position }}
+        {%- elif (bestaetigt or handpause) and not pausiert %}{{ bezug_alt }}
         {%- else %}{{ ausgang_alt }}
         {%- endif %}
+      hand: "{{ hand_seit if handpause else 0 }}"
 
   # Helfer nur schreiben, wenn sich etwas ändert: Bei „Modus warm“ zählt
   # last_changed, und jede Schreibung landete sonst in der Datenbank.
@@ -1218,6 +1390,16 @@ actions:
   # ab, wird der Fall trotzdem richtig bewertet. Scheitert ein Helfer, endet
   # der Lauf hier und es wird nicht gefahren. Geschrieben wird nur, wenn alle
   # Helfer einen Wert haben und richtig eingestellt sind.
+  - alias: Helfer „Handpause seit“
+    if:
+      - condition: template
+        value_template: "{{ steuerung_ok and grenzen_ok and hand != hand_roh }}"
+    then:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: !input handpause_helfer
+        data:
+          timestamp: "{{ hand }}"
   - alias: Helfer „Letzter Befehl – Position“
     if:
       - condition: template
@@ -1248,6 +1430,41 @@ actions:
           entity_id: !input ausgangsposition_helfer
         data:
           value: "{{ ausgang }}"
+  # Der Zähler steht schon auf 3: Scheitert die Meldung, kommt keine zweite.
+  # Dienst und Aufbau wie in „Dachfenster offen – Warnung“ (dort begründet).
+  - alias: Meldung „Rollladen reagiert nicht“
+    if:
+      - condition: template
+        value_template: "{{ steuerung_ok and grenzen_ok and stopp_neu }}"
+    then:
+      - variables:
+          dienste: >-
+            {%- set ns = namespace(liste=[]) %}
+            {%- for geraet in ([empfaenger] if empfaenger is string
+                  else empfaenger) | select %}
+              {%- set name = device_attr(geraet, 'name') %}
+              {%- if name %}
+                {%- set ns.liste = ns.liste
+                      + ['notify.' ~ slugify('mobile_app_' ~ name)] %}
+              {%- endif %}
+            {%- endfor %}
+            {{ ns.liste }}
+      - repeat:
+          for_each: "{{ dienste }}"
+          sequence:
+            - action: "{{ repeat.item }}"
+              data:
+                title: 🪟 Rollladen reagiert nicht
+                message: >-
+                  Der Rollladen am Dachfenster hat 3 Befehle nicht ausgeführt.
+                  Die Automatik versucht es ab der nächsten Öffnungszeit wieder
+                  oder sobald er sich bewegt.
+                data:
+                  tag: "{{ rollladen | replace('.', '_') }}"
+                  priority: high
+                  ttl: 0
+                  push:
+                    interruption-level: time-sensitive
   - alias: Rollladen fahren
     if:
       - condition: template

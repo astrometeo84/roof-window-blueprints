@@ -38,7 +38,7 @@ import ast
 import math
 import re
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -388,6 +388,7 @@ def make_env(hass: FakeHass) -> Environment:
         has_value=hass.fn_has_value,
         device_attr=hass.fn_device_attr,
         now=lambda: hass.jetzt,
+        timedelta=timedelta,
     )
     env.filters["has_value"] = frisch(hass.fn_has_value)
     env.filters["as_local"] = frisch(lambda x: x.astimezone(hass.jetzt.tzinfo))
@@ -422,7 +423,7 @@ def render(template: str, hass: FakeHass, **context: Any) -> Any:
 # --------------------------------------------------------------------------
 # Ablauf (actions:) durchspielen
 # --------------------------------------------------------------------------
-def _dienst(hass: FakeHass, dienst: str, entity: str, daten: dict[str, Any]) -> None:
+def _dienst(hass: FakeHass, dienst: str, entity: str | None, daten: dict[str, Any]) -> None:
     """Wirkung der benutzten Dienste auf die Zustandstabelle.
 
     ``last_changed`` ändert sich wie in HA nur, wenn sich der Zustand ändert.
@@ -433,6 +434,9 @@ def _dienst(hass: FakeHass, dienst: str, entity: str, daten: dict[str, Any]) -> 
     wechselt sofort auf opening/closing, die Position meldet HA erst am Ende der
     Fahrt (ENTWURF Abschnitt 2); das Ende spielt der Test selbst.
     """
+    if dienst.startswith("notify."):       # Dienst der Companion-App: kein Ziel, ändert keinen Zustand
+        assert entity is None and {"title", "message"} <= set(daten), daten
+        return
     alt = hass.states[entity][0]
     if dienst in ("input_boolean.turn_on", "input_boolean.turn_off"):
         assert not daten, daten
@@ -463,7 +467,7 @@ def _dienst(hass: FakeHass, dienst: str, entity: str, daten: dict[str, Any]) -> 
 
 
 def fuehre_aus(blueprint: dict, hass: FakeHass, eingaben: dict[str, Any],
-               **kontext: Any) -> tuple[dict[str, Any], list[tuple[str, str, dict]]]:
+               **kontext: Any) -> tuple[dict[str, Any], list[tuple[str, str | None, dict]]]:
     """Einen Lauf durchspielen: (Variablen am Ende, gesendete Aktionen der Reihe nach).
 
     Wie HA: ``variables:`` eines Schritts der Reihe nach, spätere Schritte sehen
@@ -471,7 +475,7 @@ def fuehre_aus(blueprint: dict, hass: FakeHass, eingaben: dict[str, Any],
     ``variables:`` überschreibt ein Schritt gleichnamige Werte.
     """
     werte = {**kontext, **blueprint_variablen(blueprint, eingaben, hass, **kontext)}
-    gesendet: list[tuple[str, str, dict]] = []
+    gesendet: list[tuple[str, str | None, dict]] = []
 
     def wert(knoten: Any) -> Any:
         if isinstance(knoten, tuple) and knoten[0] == "INPUT":
@@ -491,9 +495,14 @@ def fuehre_aus(blueprint: dict, hass: FakeHass, eingaben: dict[str, Any],
             elif arten == {"if", "then"}:
                 if all(bedingung(b) for b in schritt["if"]):
                     schritte(schritt["then"])
+            elif arten == {"repeat"} and set(schritt["repeat"]) == {"for_each", "sequence"}:
+                for eintrag in wert(schritt["repeat"]["for_each"]):
+                    werte["repeat"] = {"item": eintrag}
+                    schritte(schritt["repeat"]["sequence"])
+                werte.pop("repeat", None)
             elif arten <= {"action", "target", "data"} and "action" in arten:
                 dienst = wert(schritt["action"])
-                entity = wert(schritt["target"]["entity_id"])
+                entity = wert(schritt["target"]["entity_id"]) if "target" in schritt else None
                 daten = wert(schritt.get("data") or {})
                 _dienst(hass, dienst, entity, daten)
                 gesendet.append((dienst, entity, daten))

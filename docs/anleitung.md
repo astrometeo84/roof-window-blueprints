@@ -401,16 +401,13 @@ welcher Zweig lief. Bei der Regenprüfung steht dort auch die Antwort der Vorher
 > **Schalter „Automatik Dachfenster“ außerhalb von Tests aus lassen, bei Frost immer.** Das gilt, bis der
 > Blueprint fertig ist (Schritt 7d in `docs/ENTWURF.md` 4.3). Der jetzige Stand fährt am Tag, aber:
 >
-> - Eine **Verstellung von Hand** überfährt er. Der Fahrt-Abstand (20 min) zählt ab dem letzten Befehl der
->   Automatik, nicht ab deiner Verstellung: Liegt der länger zurück, fährt der Rollladen sofort oder nach
->   höchstens 3 min zurück.
-> - Einen **nicht ausgeführten Befehl** wiederholt er alle 20 min (für den belegten Tisch alle 5 min), ohne
->   Obergrenze und ohne Meldung. Ein festgefrorener Rollladen bekäme also immer wieder Befehle.
 > - Den **Nachtmodus** kennt er nicht: Er schließt abends nicht und öffnet ab der Öffnungszeit, auch wenn
 >   ihr noch schlaft.
 
-Mit den nächsten Schritten kommen Pflichteingaben dazu; eine schon angelegte Automation musst du dann
-ergänzen. Was unten über Handbedienung, Nachtmodus und Meldungen steht, beschreibt das Ziel.
+Mit 7d kommen noch vier Pflichteingaben dazu; eine schon angelegte Automation musst du dann ergänzen. **Wer
+von einem älteren Stand kommt:** Nach dem Import fehlt der Helfer „Handpause seit“. Bis er eingetragen ist,
+lädt die Automation nicht. Vorher „Automatik Dachfenster“ ausschalten. Was unten über den Nachtmodus steht,
+beschreibt das Ziel.
 
 Keine andere Automation darf den Rollladen steuern.
 
@@ -446,17 +443,21 @@ den 01.01.1970, das heißt „keine“.
 | Rollladen nicht verfügbar | keine Verbindung oder keine Position |
 | Rollladen fährt gerade | – |
 | wartet auf die Position | nach einem Befehl oder nach der Rückkehr des Rollladens, höchstens 120 s |
+| Stopp nach 3 Versuchen | Der Rollladen hat drei Befehle nicht ausgeführt, siehe „Gut zu wissen“ |
+| Handpause | nach einer Verstellung von Hand, siehe „Gut zu wissen“ |
 | Fenster offen | auch, wenn der Kontakt keinen Wert hat |
 | kein Ziel, siehe grund | `grund` im Schritt „Rechnen“ |
 | am Ziel | – |
 | vor der Öffnungszeit, nach Sonnenuntergang | Er würde öffnen, darf es aber erst wieder am Tag. Schließen geht immer |
+| neuer Versuch wartet | Der letzte Befehl blieb ohne Wirkung; neuer Versuch frühestens 5 min danach |
 | Änderung zu klein | unter 20 %, für den belegten Tisch unter 10 % |
 | Abstand zur letzten Fahrt | noch keine 20 min her, für den belegten Tisch keine 5 min |
 | Fahrt | Befehl gesendet |
 
 **Anhalten:** Stopp auf der Fernbedienung hält eine laufende Fahrt an. „Automatik Dachfenster“ aus
 verhindert jede weitere, stoppt aber keine laufende. Immer beides tun: Bleibt der Schalter an, fährt er nach
-dem Abstand weiter.
+der Handpause weiter. Stoppst du gleich nach dem Start (nicht mehr als 2 % gefahren), gilt der Befehl sogar
+als nicht ausgeführt, und nach 5 min kommt der nächste Versuch.
 
 ### Traces und Logbuch
 
@@ -511,6 +512,9 @@ Alle Maße in Metern, nur der Rollladen-Abstand a und die Stützpunkte in Zentim
 deshalb tiefer in den Raum: bei 40° Neigung und 30 cm Laibung gut 0,5 m, wenn die Sonne 18° hoch
 steht, und rund 1,1 m bei 10°. Mit d rechnet der Blueprint das ein, auch zur Seite. Ein Rand um den
 Tisch ist dann nicht nötig. Ohne Angabe (0) reicht die Sonne weiter auf den Tisch als berechnet.
+
+**Werte eintippen und nicht mit dem Mausrad über einem Zahlenfeld scrollen:** Das kann sie unbemerkt
+verstellen (z. B. 0,99 statt 1,0). Vor dem Speichern über ⋮ → „In YAML bearbeiten“ prüfen.
 
 Ohne x_max (0) ist das Boden-Ziel aus, ohne Tiefe oder Breite des Schreibtischs das Tisch-Ziel.
 Die Maße des Fensters (z_K, s_F, l_F, y_F, b_F) sind Pflicht.
@@ -582,7 +586,9 @@ Die Reihenfolge ist egal. 0 % und 100 % bleiben immer ganz zu und ganz offen.
 Stützpunkten zählen die beiden nicht.
 
 **Prüfen:** Im Trace, Schritt „Rechnen“, steht unter `punkte` die gelesene Liste, unter `ziel` der freie Teil
-des Glases in % und unter `p_motor` die Position dazu.
+des Glases in % und unter `p_motor` die Position dazu. Das geht nur, solange die Sonne auf die Dachfläche
+scheint (`sonne_trifft_flaeche` am Sensor „Sonneneinfall“ ist `true`), bei einem Fenster nach Osten also
+vormittags, nach Süden um die Mittagszeit, nach Westen nachmittags.
 
 ### Helfer
 
@@ -606,14 +612,14 @@ Pause und Öffnungszeit sind dieselben wie für Cover Automation v2; gibt es sie
 nehmen.
 
 **Helfer für den Zustand.** Der Blueprint merkt sich seinen Zustand in zehn Helfern, damit er einen Neustart
-von Home Assistant übersteht. Jedes Fenster braucht eigene. Der jetzige Stand braucht sechs davon.
+von Home Assistant übersteht. Jedes Fenster braucht eigene. Der jetzige Stand braucht sieben davon.
 
 | Name | Art | Einstellung | Symbol | jetzt nötig |
 |---|---|---|---|---|
 | Dachfenster Letzter Befehl Position | Nummer | Minimum **−1**, Maximum 100, Schrittweite 1 | `mdi:target` | ja |
 | Dachfenster Letzter Befehl Zeitpunkt | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:clock-check-outline` | ja |
 | Dachfenster Ausgangsposition | Nummer | Minimum 0, Maximum **101**, Schrittweite **0,1** | `mdi:ray-start` | ja |
-| Dachfenster Handpause seit | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:hand-back-right-outline` | nein |
+| Dachfenster Handpause seit | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:hand-back-right-outline` | ja |
 | Dachfenster Morgen-Öffnen zuletzt erfolgt | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:weather-sunny` | nein |
 | Dachfenster Morgen-Öffnen zuletzt verpasst | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:weather-sunny-off` | nein |
 | Dachfenster Nachtmodus zuletzt erledigt | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:weather-night` | nein |
@@ -631,18 +637,36 @@ Blueprint nicht; der Trace nennt den Grund.
 **„Ausgangsposition“ nicht von Hand ändern.** In der Nachkommastelle zählt der Blueprint Befehle, die
 der Rollladen nicht ausgeführt hat (45,2 = 45 %, zwei Fehlversuche). Ein geänderter Wert kann die
 Automatik anhalten oder den Schutz vor endlosen Versuchen aushebeln, und sie verwechselt dann
-Handbedienung und verlorene Befehle. Zum Neustarten nach einer Störung stattdessen „Automatik
-Dachfenster“ aus- und wieder einschalten.
+Handbedienung und verlorene Befehle. Zum Neustarten nach einer Störung stattdessen die
+Ursache beheben (siehe „Rollladen reagiert nicht“ unten) und „Automatik Dachfenster“ aus- und wieder
+einschalten.
 
 ### Gut zu wissen
 
-- **Handbedienung:** Nach einer Verstellung von Hand ruht die Beschattung. Stellst du den Rollladen
-  auf die letzte Position der Automatik zurück oder schaltest du „Automatik Dachfenster“ aus und
-  wieder ein, übernimmt sie sofort wieder.
-- **Rollladen reagiert nicht:** Nach drei Befehlen ohne Wirkung hört die Automatik auf und schickt eine
-  Meldung aufs Handy. Sie versucht es wieder, sobald der Rollladen eine neue Position meldet, sonst ab
-  der nächsten Öffnungszeit. Früher geht es, wenn du „Automatik Dachfenster“ aus- und wieder
-  einschaltest.
+- **Handbedienung:** Verstellst du den Rollladen von Hand, ruht die Beschattung (Handpause). Bis die
+  Automatik das erkennt, vergehen bis zu etwa 3 min. Maßstab ist der letzte Befehl der Automatik:
+
+  | Abweichung | Handpause |
+  |---|---|
+  | unter 5 % | keine |
+  | 5 bis 20 % | bis der Raum 30 min leer ist, höchstens 2 h |
+  | über 20 % | bis der Raum 30 min leer ist |
+
+  Zur nächsten Öffnungszeit endet jede Handpause. Verstellst du ihn noch einmal um mehr als 2 %, zählt die
+  Zeit von vorn. Ohne Sensor bei „Raum belegt“ gelten nur Höchstdauer und Öffnungszeit.
+- **Danach fährt sie oft sofort:** Liegt der letzte Befehl länger als 20 min zurück, fährt die Automatik
+  gleich nach der Handpause auf ihr Ziel.
+- **Handpause abkürzen:** den Rollladen auf die letzte Position der Automatik zurückstellen oder „Automatik
+  Dachfenster“ aus- und wieder einschalten.
+- **Rollladen reagiert nicht:** Führt er einen Befehl nicht aus, versucht es die Automatik frühestens nach
+  5 min noch einmal. Nach drei Befehlen ohne Wirkung hört sie auf; `fahrt_grund` zeigt „Stopp nach 3
+  Versuchen“. Eine Meldung aufs Handy kommt nur, wenn du unter „Handbedienung und nicht ausgeführte
+  Befehle“ einen Empfänger gewählt hast. Sie versucht es wieder, sobald der Rollladen eine neue Position
+  meldet, sonst ab der nächsten Öffnungszeit. **Schalte zuerst „Automatik Dachfenster“
+  aus**, damit er nicht plötzlich anfährt. Sieh dann nach, warum er steht (Eis, Schnee, Hindernis, leerer
+  Akku), nur von innen, nie aufs Dach steigen. Ist das behoben, den Schalter wieder einschalten; die
+  Automatik versucht es dann neu, sobald der Abstand zwischen zwei Fahrten (20 min) seit dem letzten Befehl
+  um ist. Bei Frost den Schalter aus lassen.
 - **Nachts:** Der Nachtmodus schließt einmal. Öffnest du danach von Hand, bleibt der Rollladen offen.
 - **Fensterkontakt ohne Wert** (z. B. leere Batterie): Der Rollladen fährt dann nicht, auch nachts
   nicht.

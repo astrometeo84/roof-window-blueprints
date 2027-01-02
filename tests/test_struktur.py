@@ -823,7 +823,7 @@ def test_warnung_ohne_yaml_anker():
 
 
 # ==========================================================================
-# Beschattung (docs/ENTWURF.md 4.3, Stand PR 7b)
+# Beschattung (docs/ENTWURF.md 4.3, Stand PR 7c)
 # ==========================================================================
 BESCHATTUNG = BLUEPRINT_ORDNER / "automation" / "dachfenster" / "beschattung.yaml"
 
@@ -832,7 +832,7 @@ BESCHATTUNG_PFLICHT = {
     "sonneneinfall", "helligkeit", "temperatur_innen", "temperatur_aussen", "fleck_regel",
     "modus_warm_helfer", "sonne_helfer", "schwelle_helfer", "z_k", "s_f", "l_f", "y_f", "b_f",
     "rollladen", "fensterkontakt", "pause", "automatik", "oeffnungszeit",
-    "befehl_position_helfer", "befehl_zeit_helfer", "ausgangsposition_helfer"}
+    "befehl_position_helfer", "befehl_zeit_helfer", "ausgangsposition_helfer", "handpause_helfer"}
 BESCHATTUNG_STARTWERTE = {
     "raum_belegt": [], "schreibtisch_belegt": [],
     "helligkeit_schwelle": 40000, "sonne_ein_minuten": 10, "sonne_aus_minuten": 30,
@@ -844,6 +844,8 @@ BESCHATTUNG_STARTWERTE = {
     "rollladen_abstand": 0, "stuetzpunkte": [],
     "fahrt_aenderung": 20, "fahrt_abstand": 20, "tisch_aenderung": 10, "tisch_abstand": 5,
     "wartezeit": 120, "toleranz": 5,
+    "versuch_abstand": 5, "handpause_lang_ab": 20, "handpause_kurz_stunden": 2, "raum_leer_minuten": 30,
+    "empfaenger": [],       # optional: der Stopp gilt auch ohne Meldung
 }
 
 
@@ -881,7 +883,7 @@ def test_beschattung_selektoren(beschattung):
         assert e[name]["selector"]["entity"]["multiple"] is True, name
     for name in ("fleck_regel", "modus_warm_helfer", "sonne_helfer", "pause", "automatik"):
         assert _filter(e[name]) == [{"domain": "input_boolean"}], name
-    for name in ("schwelle_helfer", "befehl_zeit_helfer", "oeffnungszeit"):
+    for name in ("schwelle_helfer", "befehl_zeit_helfer", "oeffnungszeit", "handpause_helfer"):
         assert _filter(e[name]) == [{"domain": "input_datetime"}], name
     for name in ("befehl_position_helfer", "ausgangsposition_helfer"):
         assert _filter(e[name]) == [{"domain": "input_number"}], name
@@ -891,12 +893,15 @@ def test_beschattung_selektoren(beschattung):
     assert _filter(e["fensterkontakt"]) == [{"domain": "binary_sensor", "device_class": ["window", "door"]}]
     einheiten = {
         "lx": {"helligkeit_schwelle"},
-        "min": {"sonne_ein_minuten", "sonne_aus_minuten", "modus_minuten", "fahrt_abstand", "tisch_abstand"},
+        "min": {"sonne_ein_minuten", "sonne_aus_minuten", "modus_minuten", "fahrt_abstand", "tisch_abstand",
+                "versuch_abstand", "raum_leer_minuten"},
+        "h": {"handpause_kurz_stunden"},
         "s": {"wartezeit"},
         "K": {"delta_t_warm", "delta_t_kalt"},
         "°C": {"aussen_warm", "aussen_kalt", "innen_warm", "innen_kalt"},
         "°": {"winkel_auf", "winkel_zu"},
-        "%": {"mindestposition", "aufsetzpunkt", "glas_endpunkt", "fahrt_aenderung", "tisch_aenderung", "toleranz"},
+        "%": {"mindestposition", "aufsetzpunkt", "glas_endpunkt", "fahrt_aenderung", "tisch_aenderung", "toleranz",
+              "handpause_lang_ab"},
         "cm": {"rollladen_abstand"},
         "m": {"z_k", "s_f", "l_f", "y_f", "b_f", "laibungstiefe", "x_max", "x_s", "y_s", "t_s", "b_s", "z_s"},
     }
@@ -905,6 +910,9 @@ def test_beschattung_selektoren(beschattung):
     for einheit, namen in einheiten.items():
         for name in namen:
             assert zahlen[name]["unit_of_measurement"] == einheit, name
+    # Klein genug, um die Höchstdauer am Test-Rollladen abzuwarten.
+    assert zahlen["handpause_kurz_stunden"]["min"] == zahlen["handpause_kurz_stunden"]["step"] == 0.1
+    assert e["empfaenger"]["selector"] == {"device": {"multiple": True, "filter": [{"integration": "mobile_app"}]}}
     objekt = e["stuetzpunkte"]["selector"]["object"]
     assert objekt["multiple"] is True and set(objekt["fields"]) == {"position", "glas"}
     assert (objekt["label_field"], objekt["description_field"]) == ("position", "glas")
@@ -954,7 +962,7 @@ def test_beschattung_ablauf_ohne_warten(beschattung):
         assert not {"delay", "wait_template", "wait_for_trigger"} & set(schritt)
         # Ein gescheiterter Helfer muss den Lauf vor dem Senden beenden.
         assert "continue_on_error" not in schritt
-        if "action" in schritt:
+        if "action" in schritt and schritt["action"] != "{{ repeat.item }}":     # Meldung: Dienst je Gerät
             assert schritt["target"]["entity_id"][0] == "INPUT"
 
 

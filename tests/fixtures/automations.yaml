@@ -85,6 +85,7 @@
       befehl_position_helfer: input_number.beispiel_befehl_position
       befehl_zeit_helfer: input_datetime.beispiel_befehl_zeit
       ausgangsposition_helfer: input_number.beispiel_ausgangsposition
+      handpause_helfer: input_datetime.beispiel_handpause
       z_k: 1.0
       s_f: 0.3
       l_f: 1.18
@@ -113,6 +114,7 @@
       befehl_position_helfer: input_number.beispiel_befehl_position
       befehl_zeit_helfer: input_datetime.beispiel_befehl_zeit
       ausgangsposition_helfer: input_number.beispiel_ausgangsposition
+      handpause_helfer: input_datetime.beispiel_handpause
       z_k: 1.0
       s_f: 0.3
       l_f: 1.18
@@ -159,3 +161,9 @@
       tisch_abstand: 6
       wartezeit: 90
       toleranz: 4
+      handpause_lang_ab: 25
+      handpause_kurz_stunden: 1.5
+      raum_leer_minuten: 20
+      versuch_abstand: 10
+      empfaenger:
+        - 0123456789abcdef0123456789abcdef

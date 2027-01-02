@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-STAND = "22.12.2026"
+STAND = "30.12.2026"
 WURZEL = Path(__file__).resolve().parent.parent
 ZIEL = WURZEL / "docs" / "bilder" / "flow-beschattung.svg"
 
@@ -399,7 +399,7 @@ def zeichnen() -> str:
     hand = Knoten(34 + max(ist.b, befehl.b, rein2.b) + 70, ya2, "Handbedienung?", ["Abweichung vom letzten", "Befehl ≥ 5 %, geprüft ab", "Bestätigung, spätestens", "120 s nach dem Befehl"],
                   ein=["p_ist", "Befehl", "p_Ziel"], aus=["nein", "ja"], symbol="if", rechts=True,
                   status=[("gruen", "unter 5 %: Toleranz"), ("ring", "anders als CA v2: kein Nachführen"),
-                          ("gruen", "noch an der Ausgangsposition:"), ("gruen", "nicht ausgeführt, neu nach 5 min,"), ("gruen", "nach 3 Versuchen Stopp und Meldung")])
+                          ("gruen", "noch an der Ausgangsposition:"), ("gruen", "nicht ausgeführt, neu nach 5 min,"), ("gruen", "nach 3 Versuchen Stopp, Meldung optional")])
     befehl.y = hand.ein_punkt(1)[1] - 15
     rein2.y = hand.ein_punkt(2)[1] + 18
     filter_ = Knoten(hand.rechte_kante + 70, ya2, "Fahrt-Filter",

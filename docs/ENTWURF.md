@@ -445,6 +445,16 @@ unbekannt).
    Winter auch vor Sonnenaufgang. Das Morgen-Öffnen fährt direkt auf das Ziel aus Schritt 5 der
    Rechnung („Ziel“) und gilt auch dann als erfolgt, wenn dieses 0 % ist. Gesetzt wird
    „erfolgt“, wenn der Befehl bestätigt ist oder der Rollladen schon am Ziel steht.
+
+   Ergänzt am 02.01.2027:
+   - Solange der Nachtmodus an ist, fährt nur er. Beschattung und Morgen-Öffnen warten.
+   - Schließt der Nachtmodus, endet eine laufende Handpause. Wer danach von Hand öffnet, beginnt eine neue.
+   - Solange das Morgen-Öffnen aussteht, beginnt keine Handpause. Das Morgen-Öffnen fährt auf das Ziel,
+     auch wenn kurz vorher oder inzwischen von Hand verstellt wurde.
+   - „Verpasst“ gilt, wenn der Pause-Helfer schon vor der Öffnungszeit an oder „Automatik Dachfenster“
+     schon vorher aus war (`last_changed`) und die Pause danach noch läuft.
+   - Der Zeitpunkt des letzten Befehls wird nie als 00:00:00 gespeichert, sondern eine Sekunde später.
+     Sonst kann eine spätere Pause wie der allererste Start aussehen.
 5. **Handbedienung**, gemessen als Abweichung der Position vom letzten Befehl der Automatik.
    **Wartezeit:** Nach einem Befehl gibt es weder eine Prüfung noch eine weitere Fahrt (auch nicht durch
    den Nachtmodus), bis der Rollladen die befohlene Position meldet (Befehl bestätigt), höchstens 120 s
@@ -505,6 +515,9 @@ unbekannt).
    Position als neuer Bezug. Das gilt auch, solange es noch keinen letzten Befehl gibt. Ist
    der Rollladen am Pausenende nicht verfügbar oder fährt er, gilt die erste Position nach Rückkehr
    und Wartezeit als neuer Bezug; sie entscheidet auch, ob das Morgen-Öffnen als erfolgt gilt (über 5 %).
+   Ob das Morgen-Öffnen als erfolgt gilt (über 5 %), entscheidet die Position nur nach der Pause aus
+   Schritt 1, nicht wenn zur Öffnungszeit eine Handpause oder der Stopp endet. Dann bleibt der letzte
+   Befehl der Bezug, bis die Position sicher ist, und das Morgen-Öffnen fährt.
    War er nicht verfügbar, ohne dass dabei eine Pause endete (Schritt 2), wird weiter mit dem letzten
    Befehl verglichen. Ausnahme: Endet die Handpause, weil der Rollladen wieder unter 5 % am letzten Befehl
    steht, bleibt dieser der Bezug.
@@ -553,10 +566,11 @@ der Blueprint noch nie veröffentlicht war; ein Release gibt es erst nach 7d.
 
 Voraussetzung für 7b: Keine andere Automation steuert den Rollladen (vom Nutzer bestätigt am 22.12.2026).
 
-Zwischenstand bis 7d (entschieden 22.12.2026, angepasst 30.12.2026): Mit 7c kennt die Automatik den
-Nachtmodus noch nicht: Sie schließt abends nicht und öffnet ab der Öffnungszeit, auch wenn der Nachtmodus
-noch an ist. „Automatik Dachfenster“ bleibt deshalb bis 7d außerhalb von Tests aus, bei Frost immer.
-Anleitung und README sagen das deutlich.
+Bei Frost bleibt „Automatik Dachfenster“ aus, weil der Blueprint Frost nicht erkennt. Anleitung und README
+sagen das deutlich.
+
+Die Mindestposition hat im Blueprint einen eigenen Abschnitt nach der Hitze-Regel, weil sie auch für das
+Boden-Ziel gilt (entschieden 02.01.2027).
 
 **Eingaben** (alle Zahlen sind Startwerte, im Blueprint einstellbar)
 

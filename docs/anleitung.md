@@ -396,22 +396,26 @@ welcher Zweig lief. Bei der Regenprüfung steht dort auch die Antwort der Vorher
   unter Werkzeuge → Aktionen nach `notify.mobile_app_` suchen.
 - Regenmeldung in jedem Intervall: Helfer ohne Datum oder gelöscht (siehe oben).
 
-## Beschattung (im Aufbau)
+## Beschattung
 
-> **Schalter „Automatik Dachfenster“ außerhalb von Tests aus lassen, bei Frost immer.** Das gilt, bis der
-> Blueprint fertig ist (Schritt 7d in `docs/ENTWURF.md` 4.3). Der jetzige Stand fährt am Tag, aber:
->
-> - Den **Nachtmodus** kennt er nicht: Er schließt abends nicht und öffnet ab der Öffnungszeit, auch wenn
->   ihr noch schlaft.
+> **Bei Frost den Schalter „Automatik Dachfenster“ aus lassen.** Der Blueprint erkennt Eis und Schnee nicht.
+> War er zur Öffnungszeit schon aus, bleibt ein geschlossener Rollladen auch nach dem Einschalten zu, bis
+> du ihn von Hand öffnest, sonst bis zur nächsten Öffnungszeit. Schaltest du noch vor der Öffnungszeit ein,
+> öffnet er wie jeden Morgen.
 
-Mit 7d kommen noch vier Pflichteingaben dazu; eine schon angelegte Automation musst du dann ergänzen. **Wer
-von einem älteren Stand kommt:** Nach dem Import fehlt der Helfer „Handpause seit“. Bis er eingetragen ist,
-lädt die Automation nicht. Vorher „Automatik Dachfenster“ ausschalten. Was unten über den Nachtmodus steht,
-beschreibt das Ziel.
+Am Tag folgt der Rollladen der Sonne, mit dem Nachtmodus schließt er, ab der Öffnungszeit öffnet er wieder.
+
+> **Soll der Rollladen morgens zu bleiben, schalte vor der Öffnungszeit den Pause-Schalter ein.** Verstellen
+> von Hand vor der Öffnungszeit verhindert das Morgen-Öffnen nicht.
+
+**Wer von einem älteren Stand kommt:** Nach dem Import fehlen der Nachtmodus-Helfer und drei weitere Helfer
+(Morgen-Öffnen zuletzt erfolgt und verpasst, Nachtmodus zuletzt erledigt), von noch älteren Ständen auch
+„Handpause seit“. Bis sie eingetragen sind, lädt die Automation nicht. Vorher „Automatik Dachfenster“
+ausschalten.
 
 Keine andere Automation darf den Rollladen steuern.
 
-### Einrichten (jetziger Stand)
+### Einrichten
 
 Braucht Home Assistant ab 2025.7.
 
@@ -445,10 +449,12 @@ den 01.01.1970, das heißt „keine“.
 | wartet auf die Position | nach einem Befehl oder nach der Rückkehr des Rollladens, höchstens 120 s |
 | Stopp nach 3 Versuchen | Der Rollladen hat drei Befehle nicht ausgeführt, siehe „Gut zu wissen“ |
 | Handpause | nach einer Verstellung von Hand, siehe „Gut zu wissen“ |
+| Nachtmodus | Er hat schon geschlossen; bis zum Ende des Nachtmodus fährt nichts |
 | Fenster offen | auch, wenn der Kontakt keinen Wert hat |
 | kein Ziel, siehe grund | `grund` im Schritt „Rechnen“ |
 | am Ziel | – |
 | vor der Öffnungszeit, nach Sonnenuntergang | Er würde öffnen, darf es aber erst wieder am Tag. Schließen geht immer |
+| Morgen-Öffnen verpasst | Zur Öffnungszeit lief eine Pause. Er bleibt zu, bis du ihn von Hand öffnest |
 | neuer Versuch wartet | Der letzte Befehl blieb ohne Wirkung; neuer Versuch frühestens 5 min danach |
 | Änderung zu klein | unter 20 %, für den belegten Tisch unter 10 % |
 | Abstand zur letzten Fahrt | noch keine 20 min her, für den belegten Tisch keine 5 min |
@@ -456,7 +462,8 @@ den 01.01.1970, das heißt „keine“.
 
 **Anhalten:** Stopp auf der Fernbedienung hält eine laufende Fahrt an. „Automatik Dachfenster“ aus
 verhindert jede weitere, stoppt aber keine laufende. Immer beides tun: Bleibt der Schalter an, fährt er nach
-der Handpause weiter. Stoppst du gleich nach dem Start (nicht mehr als 2 % gefahren), gilt der Befehl sogar
+der Handpause weiter. Beim Morgen-Öffnen gibt es keine Handpause, da kommt der nächste Befehl schon nach gut
+2 min. Stoppst du gleich nach dem Start (nicht mehr als 2 % gefahren), gilt der Befehl sogar
 als nicht ausgeführt, und nach 5 min kommt der nächste Versuch.
 
 ### Traces und Logbuch
@@ -607,25 +614,29 @@ und im Blueprint stehen die Helfer ohne diesen Zusatz am Anfang; „Dachfenster 
 | Dachfenster Fleck-Regel | Schalter | – | `mdi:desk` | Schalter „Fleck-Regel“ |
 | Pause | Schalter | hausweit, an = pausiert | `mdi:pause-circle-outline` | Pause-Helfer |
 | Öffnungszeit | Datum und/oder Uhrzeit | hausweit, **nur Uhrzeit** | `mdi:weather-sunset-up` | Öffnungszeit |
+| Nachtmodus | Schalter | hausweit, an = einmal schließen | `mdi:weather-night` | Nachtmodus-Helfer |
 
-Pause und Öffnungszeit sind dieselben wie für Cover Automation v2; gibt es sie schon, die vorhandenen
+Ein neuer Helfer „Öffnungszeit“ steht auf 00:00. Stell ihn gleich ein, sonst kann der Rollladen nachts
+öffnen.
+
+Pause, Öffnungszeit und Nachtmodus sind dieselben wie für Cover Automation v2; gibt es sie schon, die vorhandenen
 nehmen.
 
 **Helfer für den Zustand.** Der Blueprint merkt sich seinen Zustand in zehn Helfern, damit er einen Neustart
-von Home Assistant übersteht. Jedes Fenster braucht eigene. Der jetzige Stand braucht sieben davon.
+von Home Assistant übersteht. Alle zehn sind Pflicht, jedes Fenster braucht eigene.
 
-| Name | Art | Einstellung | Symbol | jetzt nötig |
-|---|---|---|---|---|
-| Dachfenster Letzter Befehl Position | Nummer | Minimum **−1**, Maximum 100, Schrittweite 1 | `mdi:target` | ja |
-| Dachfenster Letzter Befehl Zeitpunkt | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:clock-check-outline` | ja |
-| Dachfenster Ausgangsposition | Nummer | Minimum 0, Maximum **101**, Schrittweite **0,1** | `mdi:ray-start` | ja |
-| Dachfenster Handpause seit | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:hand-back-right-outline` | ja |
-| Dachfenster Morgen-Öffnen zuletzt erfolgt | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:weather-sunny` | nein |
-| Dachfenster Morgen-Öffnen zuletzt verpasst | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:weather-sunny-off` | nein |
-| Dachfenster Nachtmodus zuletzt erledigt | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:weather-night` | nein |
-| Dachfenster Modus warm | Schalter | – | `mdi:thermometer-high` | ja |
-| Dachfenster Sonne | Schalter | – | `mdi:white-balance-sunny` | ja |
-| Dachfenster Schwelle gekreuzt um | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:timer-sand` | ja |
+| Name | Art | Einstellung | Symbol |
+|---|---|---|---|
+| Dachfenster Letzter Befehl Position | Nummer | Minimum **−1**, Maximum 100, Schrittweite 1 | `mdi:target` |
+| Dachfenster Letzter Befehl Zeitpunkt | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:clock-check-outline` |
+| Dachfenster Ausgangsposition | Nummer | Minimum 0, Maximum **101**, Schrittweite **0,1** | `mdi:ray-start` |
+| Dachfenster Handpause seit | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:hand-back-right-outline` |
+| Dachfenster Morgen-Öffnen zuletzt erfolgt | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:weather-sunny` |
+| Dachfenster Morgen-Öffnen zuletzt verpasst | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:weather-sunny-off` |
+| Dachfenster Nachtmodus zuletzt erledigt | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:weather-night` |
+| Dachfenster Modus warm | Schalter | – | `mdi:thermometer-high` |
+| Dachfenster Sonne | Schalter | – | `mdi:white-balance-sunny` |
+| Dachfenster Schwelle gekreuzt um | Datum und/oder Uhrzeit | Datum und Uhrzeit | `mdi:timer-sand` |
 
 Die Eingaben im Blueprint heißen wie die Helfer ohne „Dachfenster“ am Anfang. Bei den Nummern-Helfern als
 Anzeige das Eingabefeld wählen, nicht den Schieberegler, damit sich nichts versehentlich verstellt.
@@ -664,10 +675,23 @@ einschalten.
   Befehle“ einen Empfänger gewählt hast. Sie versucht es wieder, sobald der Rollladen eine neue Position
   meldet, sonst ab der nächsten Öffnungszeit. **Schalte zuerst „Automatik Dachfenster“
   aus**, damit er nicht plötzlich anfährt. Sieh dann nach, warum er steht (Eis, Schnee, Hindernis, leerer
-  Akku), nur von innen, nie aufs Dach steigen. Ist das behoben, den Schalter wieder einschalten; die
-  Automatik versucht es dann neu, sobald der Abstand zwischen zwei Fahrten (20 min) seit dem letzten Befehl
-  um ist. Bei Frost den Schalter aus lassen.
-- **Nachts:** Der Nachtmodus schließt einmal. Öffnest du danach von Hand, bleibt der Rollladen offen.
+  Akku), nur von innen, nie aufs Dach steigen. Ist das behoben, den Schalter wieder einschalten.
+  **Der Rollladen kann dann sofort anfahren**, also vorher Hände und Werkzeug weg. Bei Frost den Schalter aus
+  lassen.
+- **Nachts:** Geht der Nachtmodus an, schließt der Rollladen einmal, auch in einer Handpause. Öffnest du ihn
+  danach von Hand, bleibt er offen. Startet Home Assistant in der Nacht neu, schließt er noch einmal.
+  Solange der Nachtmodus an ist, gibt es keine Beschattung, auch tagsüber nicht.
+- **Morgens:** Ab der Öffnungszeit fährt er auf das aktuelle Ziel, bei Sonne also vielleicht nicht ganz auf.
+  Ist der Nachtmodus noch an, das Fenster offen oder der Rollladen nicht verfügbar, holt er das später nach,
+  bis zum Sonnenuntergang.
+- **Morgens zu lassen:** vor der Öffnungszeit den Pause-Schalter einschalten (oder „Automatik Dachfenster“
+  aus). Dann gilt das Morgen-Öffnen als verpasst: Auch nach der Pause bleibt er zu, bis du ihn von Hand
+  öffnest, sonst bis zur nächsten Öffnungszeit. **Verstellen von Hand genügt nicht:** Bis das Morgen-Öffnen
+  erledigt ist, gibt es keine Handpause. Den Pause-Schalter erst nach der Öffnungszeit einzuschalten,
+  verschiebt das Öffnen nur.
+- **Öffnungszeit für morgen ändern:** erst nach Sonnenuntergang. Stellst du tagsüber eine Uhrzeit ein, die
+  nach dem heutigen Morgen-Öffnen liegt, folgt heute ein zweites, auch in einer Handpause
+  oder nach einem verpassten Morgen-Öffnen.
 - **Fensterkontakt ohne Wert** (z. B. leere Batterie): Der Rollladen fährt dann nicht, auch nachts
   nicht.
 

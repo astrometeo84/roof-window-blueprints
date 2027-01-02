@@ -823,7 +823,7 @@ def test_warnung_ohne_yaml_anker():
 
 
 # ==========================================================================
-# Beschattung (docs/ENTWURF.md 4.3, Stand PR 7c)
+# Beschattung (docs/ENTWURF.md 4.3, Stand PR 7d)
 # ==========================================================================
 BESCHATTUNG = BLUEPRINT_ORDNER / "automation" / "dachfenster" / "beschattung.yaml"
 
@@ -832,7 +832,8 @@ BESCHATTUNG_PFLICHT = {
     "sonneneinfall", "helligkeit", "temperatur_innen", "temperatur_aussen", "fleck_regel",
     "modus_warm_helfer", "sonne_helfer", "schwelle_helfer", "z_k", "s_f", "l_f", "y_f", "b_f",
     "rollladen", "fensterkontakt", "pause", "automatik", "oeffnungszeit",
-    "befehl_position_helfer", "befehl_zeit_helfer", "ausgangsposition_helfer", "handpause_helfer"}
+    "befehl_position_helfer", "befehl_zeit_helfer", "ausgangsposition_helfer", "handpause_helfer",
+    "nachtmodus", "morgen_erfolgt_helfer", "morgen_verpasst_helfer", "nacht_erledigt_helfer"}
 BESCHATTUNG_STARTWERTE = {
     "raum_belegt": [], "schreibtisch_belegt": [],
     "helligkeit_schwelle": 40000, "sonne_ein_minuten": 10, "sonne_aus_minuten": 30,
@@ -871,6 +872,15 @@ def test_beschattung_zugeklappte_abschnitte_mit_startwert(beschattung):
             assert all("default" in e for e in abschnitt["input"].values()), name
 
 
+def test_beschattung_mindestposition_hat_einen_eigenen_abschnitt(beschattung):
+    """Sie gilt für das Boden-Ziel und die Hitze-Regel (entschieden 02.01.2027)."""
+    abschnitte = beschattung["blueprint"]["input"]
+    namen = list(abschnitte)
+    assert set(abschnitte["mindest"]["input"]) == {"mindestposition"}
+    assert abschnitte["mindest"]["name"] == "Mindestposition"
+    assert namen.index("mindest") == namen.index("hitze") + 1
+
+
 def test_beschattung_selektoren(beschattung):
     e = all_inputs(beschattung)
     assert _filter(e["sonneneinfall"]) == [{"domain": "sensor"}]
@@ -881,9 +891,10 @@ def test_beschattung_selektoren(beschattung):
         # multiple und Startwert []: "" ließe HA die Automation verwerfen (State-Trigger).
         assert _filter(e[name]) == [{"domain": "binary_sensor"}], name
         assert e[name]["selector"]["entity"]["multiple"] is True, name
-    for name in ("fleck_regel", "modus_warm_helfer", "sonne_helfer", "pause", "automatik"):
+    for name in ("fleck_regel", "modus_warm_helfer", "sonne_helfer", "pause", "automatik", "nachtmodus"):
         assert _filter(e[name]) == [{"domain": "input_boolean"}], name
-    for name in ("schwelle_helfer", "befehl_zeit_helfer", "oeffnungszeit", "handpause_helfer"):
+    for name in ("schwelle_helfer", "befehl_zeit_helfer", "oeffnungszeit", "handpause_helfer",
+                 "morgen_erfolgt_helfer", "morgen_verpasst_helfer", "nacht_erledigt_helfer"):
         assert _filter(e[name]) == [{"domain": "input_datetime"}], name
     for name in ("befehl_position_helfer", "ausgangsposition_helfer"):
         assert _filter(e[name]) == [{"domain": "input_number"}], name
@@ -952,6 +963,7 @@ def test_beschattung_ausloeser(beschattung):
         {"trigger": "state", "id": "fenster", "entity_id": ("INPUT", "fensterkontakt"), "to": None},
         {"trigger": "state", "id": "pause", "entity_id": ("INPUT", "pause"), "to": None},
         {"trigger": "state", "id": "automatik", "entity_id": ("INPUT", "automatik"), "to": None},
+        {"trigger": "state", "id": "nachtmodus", "entity_id": ("INPUT", "nachtmodus"), "to": None},
         # Ohne to: Beim Rollladen zählt die Position, und die ist ein Attribut.
         {"trigger": "state", "id": "rollladen", "entity_id": ("INPUT", "rollladen")},
     ]

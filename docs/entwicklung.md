@@ -196,7 +196,9 @@ Ziel, Fahren am Tag, Handbedienung und nicht ausgeführte Befehle).
   Position nach dem Befehl stehen, bis der Test das Ende der Fahrt meldet (wie das Gateway, ENTWURF 2).
   `TestBeschattungHand` prüft Beginn, Arten und Ende der Handpause, erneutes Verstellen, nicht ausgeführte
   Befehle, Stopp, Freigabe und Meldung (mit und ohne Empfänger). Der Auslöser trägt dabei alte und neue
-  Position wie in HA. Der Nachtmodus kommt mit 7d.
+  Position wie in HA. `TestBeschattungNacht` prüft den Nachtmodus (einmal je Einschalten, Vorrang,
+  Nachholen, Mitternacht), `TestBeschattungMorgen` das Morgen-Öffnen (ausstehend, erfolgt, verpasst) und eine
+  ganze Nacht Minute für Minute.
 - **Zwischenspeicher:** `render()` übersetzt jede Vorlage nur einmal, das spart fast die ganze Laufzeit.
   `test_zwischenspeicher_haelt_keine_zustaende_fest` sichert, dass die Werte trotzdem frisch sind.
 - Die CI lässt zusätzlich echtes Home Assistant die Konfiguration prüfen, mit
@@ -439,6 +441,18 @@ geprüft, ob die Tests anschlagen.
 | 7c | Beschattung: lange Handpause nur beim Schließen; Tisch-Fahrt trotz Handpause; Handpause geht beim HA-Start verloren – **erst nicht erkannt** (Befund `test-manager`), Tests ergänzt | `test_kurz_oder_lang_auch_nach_oben`; `test_handpause_haelt_auch_die_tisch_fahrt_auf`; `test_handpause_uebersteht_den_ha_start` |
 | 7c | Beschattung: neuer Versuch bei offenem Fenster oder nach Sonnenuntergang; kürzerer Tisch-Abstand geht vor; kein Stopp bei offenem Fenster – **erst nicht erkannt** (Befund `test-manager`), Tests ergänzt | `test_neuer_versuch_nicht_bei_offenem_fenster`, `test_neuer_versuch_oeffnet_nicht_nach_sonnenuntergang`, `test_versuch_abstand_gilt_auch_wenn_der_tisch_abstand_kuerzer_ist`, `test_stopp_und_meldung_auch_bei_offenem_fenster` |
 | 7c | Beschattung: Empfänger als Pflicht, Anzeigename statt Gerätename, unbekanntes Gerät nicht übersprungen, `tag` des Fensters | `test_beschattung_eingaben_und_pflicht`; `test_mehrere_empfaenger_unbekannte_uebersprungen`, `test_drei_versuche_dann_stopp_und_eine_meldung` |
+| 7d | Beschattung: Nachtmodus schließt nur mit Fahrt-Filter, nicht trotz Handpause oder jede Minute; sendet das Ziel statt 0 %; Beschattung fährt währenddessen (je einzeln) | `TestBeschattungNacht` |
+| 7d | Beschattung: „erledigt“ nur bei 0 %, nur bei Bestätigung, bei jedem bestätigten Befehl, während der Fahrt | `test_erledigt_wenn_bestaetigt`, `test_beim_einschalten_schon_zu`, `test_schliesst_ohne_mindestaenderung_und_abstand`, `test_zu_gemeldet_waehrend_er_oeffnet_zaehlt_nicht` |
+| 7d | Beschattung: „erledigt“ schon in der Wartezeit; neuer Versuch nachts und morgens nur mit Mindeständerung – **erst nicht erkannt** (eigener Lauf), Tests ergänzt | `test_zu_gemeldet_waehrend_er_oeffnet_zaehlt_nicht`; `test_neuer_versuch_ohne_mindestaenderung` |
+| 7d | Beschattung: verpasst auch bei Pause ab oder nach der Öffnungszeit, nur durch einen der beiden Schalter, trotz erfolgtem Öffnen, jede Minute neu, auch von gestern | `test_verpasst_nur_wenn_die_pause_schon_vorher_lief`, `test_schon_erfolgt_wird_nicht_verpasst`, `test_verpasst_nur_einmal_geschrieben`, `test_naechster_tag_beginnt_neu` |
+| 7d | Beschattung: Morgen-Öffnen erfolgt durch einen Befehl des Nachtmodus oder von vor der Öffnungszeit, nur oder nie am Ziel; Grenze 5 % verschoben (je einzeln) | `test_schliessen_im_nachtmodus_zaehlt_nicht`, `test_faehrt_direkt_aufs_ziel`, `test_erfolgt_wenn_bestaetigt`, `test_erfolgt_wenn_schon_am_ziel`, `test_ende_einer_pause_nach_der_oeffnungszeit`, `test_verpasst_dann_von_hand_geoeffnet` |
+| 7d | Beschattung: erfolgt schon in der Pause, während der Fahrt, in der Wartezeit oder im Nachtmodus; ausstehend auch nachts – **erst nicht erkannt** (eigener Lauf), Tests ergänzt | `test_ueber_fuenf_prozent_erst_am_ende_der_pause_und_sicher`, `test_im_nachtmodus_nicht_erfolgt`, `test_ausstehend_erst_ab_der_oeffnungszeit` |
+| 7d | Beschattung: Handpause trotz ausstehendem Morgen-Öffnen oder nach dem Öffnen von Hand | `test_erneut_verstellt_genau_zur_oeffnungszeit`, `test_verpasst_erst_fuenf_dann_weiter_geoeffnet` |
+| 7d | Beschattung: ohne Einfallswinkel nicht auf 100 % oder auch bei ungültigen Maßen; außerhalb des Morgen-Öffnens oder ohne Sonnenstand – **letztere erst nicht erkannt** (eigener Lauf), Tests ergänzt | `test_ohne_einfallswinkel_auf_100`, `test_ungueltige_stuetzpunkte_kein_oeffnen`; `test_ohne_sonnenstand_wartet_es` |
+| 7d | Beschattung: Befehl um 00:00:00 gespeichert, gespeicherte Sekunde in der Zukunft beendet die Wartezeit, erster Lauf lässt die neuen Helfer stehen | `test_befehl_um_mitternacht_nie_als_null_uhr`, `test_erster_lauf` |
+| 7d | Beschattung: Zeitpunkt in der Zukunft zählt als erledigt, verpasst oder erfolgt – **letzteres erst nicht erkannt** (eigener Lauf), Test verschärft | `test_zeitpunkt_in_der_zukunft_zaehlt_wie_keiner` |
+| 7d | Beschattung: Endet zur Öffnungszeit eine Handpause oder der Stopp, bevor die Position sicher ist, gilt das Morgen-Öffnen ohne Fahrt als erfolgt – **erst nicht erkannt** (Befund `test-manager`), Blueprint korrigiert und Test ergänzt | `test_ohne_sichere_position_zur_oeffnungszeit` |
+| 7d | Beschattung: keine Meldung nach drei Versuchen nachts; Mitternacht in UTC statt Ortszeit; „verpasst“ nicht bei offenem Fenster, ohne Rollladen oder im Nachtmodus; Pausenende im Nachtmodus; Pause erst nach der Öffnungszeit; Zeitpunkte geschrieben trotz falsch eingestelltem Helfer – **erst nicht erkannt** (Befund `test-manager`), Tests ergänzt | `test_drei_versuche_dann_stopp`; `test_befehl_um_mitternacht_nie_als_null_uhr`; `test_verpasst_nur_wenn_die_pause_schon_vorher_lief`; `test_ende_einer_pause_im_nachtmodus`; `test_pause_beginnt_erst_nach_der_oeffnungszeit`; `test_falsch_eingestellter_helfer_schreibt_nichts` |
 
 ## Workflows
 

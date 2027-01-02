@@ -8,8 +8,7 @@
 # Die Tests in tests/test_vorlagen.py rendern die Vorlagen unten direkt aus
 # dieser Datei; was hier als Kommentar begründet ist, bitte nicht „aufräumen“.
 #
-# Stand PR 7c: Rechnung, Ziel, Fahren am Tag, Handbedienung und Fehlversuche.
-# Nachtmodus und Morgen-Öffnen (7d) fehlen noch.
+# Stand PR 7d: vollständig nach ENTWURF 4.3.
 blueprint:
   name: Dachfenster – Beschattung
   description: >-
@@ -18,16 +17,18 @@ blueprint:
     Sonnenfleck am Boden, die **Hitze-Regel** schützt bei Wärme.
 
 
-    **Im Aufbau, noch nicht für den Dauerbetrieb.** Dieser Stand fährt am Tag
-    und lässt dir nach einer Verstellung von Hand den Vortritt, kennt aber den
-    Nachtmodus nicht: Er schließt abends nicht und öffnet ab der Öffnungszeit.
-    Lass den Schalter „Automatik Dachfenster“ außerhalb von Tests aus, bei
-    Frost immer.
+    **Nachts und morgens:** Geht der Nachtmodus an, schließt er einmal. Ab der
+    Öffnungszeit öffnet er wieder, auch wenn du den Rollladen vorher von Hand
+    verstellt hast. **Soll er morgens zu bleiben, schalte vor der Öffnungszeit
+    den Pause-Schalter ein.** Dann bleibt er zu, bis du ihn von Hand öffnest.
+
+
+    **Bei Frost** den Schalter „Automatik Dachfenster“ aus lassen: Der
+    Blueprint erkennt Eis und Schnee nicht.
 
 
     Warum er fährt oder nicht, steht im Trace unter „Geänderte Variablen“
-    (`ziel`, `p_motor`, `grund`, `fahrt_grund`). Weitere Pflichteingaben kommen
-    dazu.
+    (`ziel`, `p_motor`, `grund`, `fahrt_grund`).
 
 
     Braucht die Sensoren aus „Fläche – Sonneneinfall“ und „Fläche – Helligkeit
@@ -140,18 +141,33 @@ blueprint:
                 - domain: input_boolean
         pause:
           name: Pause-Helfer
-          description: Hausweit. An = keine Fahrt.
+          description: >-
+            Hausweit. An = keine Fahrt. Läuft die Pause schon vor der
+            Öffnungszeit, bleibt der Rollladen morgens zu, bis du ihn von Hand
+            öffnest.
           selector:
             entity:
               filter:
                 - domain: input_boolean
         oeffnungszeit:
           name: Öffnungszeit
-          description: Hausweit, nur Uhrzeit. Vorher und nach Sonnenuntergang öffnet der Rollladen nicht.
+          description: >-
+            Hausweit, nur Uhrzeit. Vorher und nach Sonnenuntergang öffnet der
+            Rollladen nicht. Verstellen von Hand vor der Öffnungszeit verhindert
+            das Öffnen nicht; dafür ist die Pause da.
           selector:
             entity:
               filter:
                 - domain: input_datetime
+        nachtmodus:
+          name: Nachtmodus-Helfer
+          description: >-
+            Hausweit. Geht er an, schließt der Rollladen einmal. Solange er an
+            ist, gibt es keine Beschattung und kein Morgen-Öffnen.
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
         fleck_regel:
           name: Schalter „Fleck-Regel“
           description: Aus = Schreibtisch und Boden werden nicht beachtet.
@@ -205,6 +221,27 @@ blueprint:
                 - domain: input_number
         handpause_helfer:
           name: Helfer „Handpause seit“
+          description: input_datetime mit Datum UND Uhrzeit, je Fenster ein eigener.
+          selector:
+            entity:
+              filter:
+                - domain: input_datetime
+        morgen_erfolgt_helfer:
+          name: Helfer „Morgen-Öffnen zuletzt erfolgt“
+          description: input_datetime mit Datum UND Uhrzeit, je Fenster ein eigener.
+          selector:
+            entity:
+              filter:
+                - domain: input_datetime
+        morgen_verpasst_helfer:
+          name: Helfer „Morgen-Öffnen zuletzt verpasst“
+          description: input_datetime mit Datum UND Uhrzeit, je Fenster ein eigener.
+          selector:
+            entity:
+              filter:
+                - domain: input_datetime
+        nacht_erledigt_helfer:
+          name: Helfer „Nachtmodus zuletzt erledigt“
           description: input_datetime mit Datum UND Uhrzeit, je Fenster ein eigener.
           selector:
             entity:
@@ -577,6 +614,12 @@ blueprint:
               step: 1
               unit_of_measurement: °
               mode: box
+    # Eigener Abschnitt, weil sie für zwei Regeln gilt (entschieden 02.01.2027).
+    mindest:
+      name: Mindestposition
+      icon: mdi:arrow-collapse-down
+      collapsed: true
+      input:
         mindestposition:
           name: Mindestposition (p_min)
           description: >-
@@ -784,6 +827,10 @@ variables:
   befehl_zeit_helfer: !input befehl_zeit_helfer
   ausgangsposition_helfer: !input ausgangsposition_helfer
   handpause_helfer: !input handpause_helfer
+  nachtmodus: !input nachtmodus
+  morgen_erfolgt_helfer: !input morgen_erfolgt_helfer
+  morgen_verpasst_helfer: !input morgen_verpasst_helfer
+  nacht_erledigt_helfer: !input nacht_erledigt_helfer
   fahrt_aenderung: !input fahrt_aenderung
   fahrt_abstand: !input fahrt_abstand
   tisch_aenderung: !input tisch_aenderung
@@ -835,6 +882,10 @@ triggers:
     id: automatik
     entity_id: !input automatik
     to: null
+  - trigger: state
+    id: nachtmodus
+    entity_id: !input nachtmodus
+    to: null
   # Ohne to:, weil die Position ein Attribut ist.
   - trigger: state
     id: rollladen
@@ -864,7 +915,16 @@ actions:
            and state_attr(befehl_zeit_helfer, 'has_time') is true
            and has_value(handpause_helfer)
            and state_attr(handpause_helfer, 'has_date') is true
-           and state_attr(handpause_helfer, 'has_time') is true }}
+           and state_attr(handpause_helfer, 'has_time') is true
+           and has_value(morgen_erfolgt_helfer)
+           and state_attr(morgen_erfolgt_helfer, 'has_date') is true
+           and state_attr(morgen_erfolgt_helfer, 'has_time') is true
+           and has_value(morgen_verpasst_helfer)
+           and state_attr(morgen_verpasst_helfer, 'has_date') is true
+           and state_attr(morgen_verpasst_helfer, 'has_time') is true
+           and has_value(nacht_erledigt_helfer)
+           and state_attr(nacht_erledigt_helfer, 'has_date') is true
+           and state_attr(nacht_erledigt_helfer, 'has_time') is true }}
       grenzen_ok: >-
         {{ fahrhelfer_ok
            and state_attr(befehl_position_helfer, 'min') | float(0) <= -1
@@ -1173,13 +1233,14 @@ actions:
         {%- else %}kalt: Fleck-Regel
         {%- endif %}
 
-  # 6. Ausführung (ENTWURF 4.3, noch ohne Nachtmodus). fahrt_grund nennt den ersten Punkt, der
+  # 6. Ausführung (ENTWURF 4.3). fahrt_grund nennt den ersten Punkt, der
   # eine Fahrt verhindert; die Reihenfolge entscheidet nur über die Anzeige.
   - alias: Fahrt entscheiden
     variables:
       steuerung_ok: >-
         {{ helfer_ok and fahrhelfer_ok and has_value(pause)
-           and has_value(automatik) and has_value(oeffnungszeit)
+           and has_value(automatik) and has_value(nachtmodus)
+           and has_value(oeffnungszeit)
            and state_attr(oeffnungszeit, 'has_time') is true }}
       pausiert: "{{ is_state(pause, 'on') or is_state(automatik, 'off') }}"
       # Während der Fahrt bleibt current_position beim alten Wert.
@@ -1190,10 +1251,11 @@ actions:
               and is_number(state_attr(rollladen, 'current_position'))
            else none }}
       # Liegt der Zeitpunkt in der Zukunft (Uhr verstellt), zählt er als lange
-      # her; sonst stünde die Automatik bis dahin.
+      # her; sonst stünde die Automatik bis dahin. Eine Sekunde ist normal:
+      # So wird ein Befehl um Mitternacht gespeichert (befehl_zeit unten).
       seit_befehl: >-
-        {{ jetzt - (befehl_zeit_alt | int) if befehl_zeit_alt <= jetzt
-           else jetzt }}
+        {{ [jetzt - (befehl_zeit_alt | int), 0] | max
+           if befehl_zeit_alt <= jetzt + 1 else jetzt }}
       seit_rollladen: >-
         {%- set r = states[rollladen] %}
         {{ 0 if r is none else jetzt - (as_timestamp(r.last_changed) | int) }}
@@ -1213,6 +1275,66 @@ actions:
               minute=state_attr(oeffnungszeit, 'minute') | int(0),
               second=0, microsecond=0) %}
         {{ as_timestamp(o if o <= now() else o - timedelta(days=1)) | int }}
+
+      # Nachtmodus: einmal je Einschalten zu. Erledigt zählt ab dem Einschalten
+      # (last_changed; beginnt beim HA-Start neu, dann schließt er noch einmal).
+      # Zeitpunkte in der Zukunft (Uhr verstellt) zählen hier wie „nie“.
+      nacht: "{{ is_state(nachtmodus, 'on') }}"
+      nacht_seit: >-
+        {%- set n = states[nachtmodus] %}
+        {{ 0 if n is none else as_timestamp(n.last_changed) | int }}
+      nacht_erledigt_roh: >-
+        {{ state_attr(nacht_erledigt_helfer, 'timestamp') | float(0) }}
+      nacht_erledigt_neu: >-
+        {{ nacht and not nacht_seit <= nacht_erledigt_roh <= jetzt
+           and position is not none and not faehrt and not wartet
+           and (position == 0 or (bestaetigt and bezug_alt == 0)) }}
+      nacht_erledigt: >-
+        {%- if erster_lauf %}0
+        {%- elif nacht_erledigt_neu %}{{ jetzt }}
+        {%- elif nacht_erledigt_roh > jetzt %}0
+        {%- else %}{{ nacht_erledigt_roh }}
+        {%- endif %}
+      nacht_faellig: "{{ nacht and nacht_erledigt < nacht_seit }}"
+
+      # Morgen-Öffnen: ausstehend ab der Öffnungszeit, bis es erfolgt oder
+      # verpasst ist. Beides zählt nur ab der letzten Öffnungszeit.
+      # Nur die Uhrzeit zählt; ein Helfer mit Datum geht auch.
+      nach_oeffnungszeit: >-
+        {{ now().hour * 60 + now().minute
+           >= state_attr(oeffnungszeit, 'hour') | int(24) * 60
+              + state_attr(oeffnungszeit, 'minute') | int(0) }}
+      morgen_erfolgt_roh: >-
+        {{ state_attr(morgen_erfolgt_helfer, 'timestamp') | float(0) }}
+      morgen_verpasst_roh: >-
+        {{ state_attr(morgen_verpasst_helfer, 'timestamp') | float(0) }}
+      morgen_offen: >-
+        {{ nach_oeffnungszeit
+           and not letzte_oeffnung <= morgen_erfolgt_roh <= jetzt }}
+      # Verpasst, wenn die Pause schon vor der Öffnungszeit lief.
+      morgen_verpasst_neu: >-
+        {%- set z = namespace(vorher=false) %}
+        {%- for id, an in [(pause, 'on'), (automatik, 'off')] %}
+          {%- if is_state(id, an)
+                and as_timestamp(states[id].last_changed) < letzte_oeffnung %}
+            {%- set z.vorher = true %}
+          {%- endif %}
+        {%- endfor %}
+        {{ morgen_offen and z.vorher
+           and not letzte_oeffnung <= morgen_verpasst_roh <= jetzt }}
+      morgen_verpasst: >-
+        {%- if erster_lauf %}0
+        {%- elif morgen_verpasst_neu %}{{ jetzt }}
+        {%- elif morgen_verpasst_roh > jetzt %}0
+        {%- else %}{{ morgen_verpasst_roh }}
+        {%- endif %}
+      verpasst: "{{ morgen_offen and morgen_verpasst >= letzte_oeffnung }}"
+      ausstehend: "{{ morgen_offen and not verpasst }}"
+      # Nach dem verpassten Morgen-Öffnen von Hand geöffnet: zählt als
+      # Morgen-Öffnen, nicht als Handbedienung.
+      hand_geoeffnet: >-
+        {{ verpasst and not pausiert and position is not none
+           and not faehrt and not wartet and position > 5 }}
 
       # Nicht ausgeführte Befehle (ADR-0004). Der Helfer trägt vorn die
       # Position vor dem ersten Versuch, hinter dem Komma die Fehlversuche.
@@ -1273,9 +1395,14 @@ actions:
       # „Raum leer“ und Höchstdauer zählen nicht während der Fahrt und nicht
       # gleich danach: position kann dann noch die alte sein, und eine gerade
       # gewählte neue Position würde überfahren.
+      # ausstehend: Solange das Morgen-Öffnen aussteht, gibt es keine
+      # Handpause; eine Verstellung wird nur der neue Bezug. Sonst bliebe er
+      # nach einem Verstellen kurz vor der Öffnungszeit womöglich bis zum
+      # nächsten Tag stehen.
       hand_vorbei: >-
         {{ hand_seit > 0 and not hand_zurueck
            and (pausiert or bezug_alt < 0 or hand_seit < letzte_oeffnung
+                or ausstehend or hand_geoeffnet
                 or (not faehrt and seit_rollladen >= wartezeit | float
                     and ((raum == 'leer'
                           and jetzt - ([hand_seit, raum_leer_seit] | max)
@@ -1286,16 +1413,42 @@ actions:
                              and jetzt - hand_seit
                                  >= handpause_kurz_stunden | float * 3600)))) }}
       handpause: "{{ hand_seit > 0 and not hand_zurueck and not hand_vorbei }}"
-      # Nur die Uhrzeit zählt; ein Helfer mit Datum geht auch.
-      nach_oeffnungszeit: >-
-        {{ now().hour * 60 + now().minute
-           >= state_attr(oeffnungszeit, 'hour') | int(24) * 60
-              + state_attr(oeffnungszeit, 'minute') | int(0) }}
       # next_setting ist Text in UTC und springt beim Untergang auf morgen.
       # Nicht above_horizon: Im Winter öffnet er auch vor Sonnenaufgang.
       vor_untergang: >-
         {%- set u = state_attr('sun.sun', 'next_setting') | as_datetime(none) %}
         {{ u is not none and (u | as_local).date() == now().date() }}
+      # Wohin: nachts zu, sonst das Ziel. Fehlt nur der Einfallswinkel, öffnet
+      # das Morgen-Öffnen ganz; ohne Sonnenstand wartet es.
+      soll: >-
+        {%- if nacht_faellig %}0
+        {%- elif ausstehend and p_motor is none and helfer_ok
+              and sonnenstand_ok and not winkel_ok %}100
+        {%- else %}{{ p_motor }}
+        {%- endif %}
+      am_ziel: >-
+        {{ soll is not none and position is not none
+           and (position == soll or (bestaetigt and bezug_alt == soll)) }}
+      # Erfolgt: Befehl bestätigt (gesendet seit der Öffnungszeit und nicht vom
+      # Nachtmodus), schon am Ziel, am Ende einer Pause über 5 % offen oder
+      # nach dem Verpassen von Hand geöffnet.
+      morgen_erfolgt_neu: >-
+        {{ hand_geoeffnet
+           or (ausstehend and not pausiert
+               and position is not none and not faehrt and not wartet
+               and ((bezug_alt < 0 and position > 5)
+                    or (not nacht
+                        and (am_ziel
+                             or (bestaetigt
+                                 and befehl_zeit_alt
+                                     >= [letzte_oeffnung, nacht_seit] | max))))) }}
+      morgen_erfolgt: >-
+        {%- if erster_lauf %}0
+        {%- elif morgen_erfolgt_neu %}{{ jetzt }}
+        {%- elif morgen_erfolgt_roh > jetzt %}0
+        {%- else %}{{ morgen_erfolgt_roh }}
+        {%- endif %}
+      morgen_faellig: "{{ ausstehend and not morgen_erfolgt_neu }}"
       # Schließen für den belegten Tisch. Liegt das Tisch-Ziel selbst bei 0 %,
       # gilt keine Mindeständerung (sonst bliebe ein Rest von 1 bis 9 % offen).
       tisch_fahrt: >-
@@ -1316,15 +1469,19 @@ actions:
         {%- elif faehrt %}Rollladen fährt gerade
         {%- elif wartet %}wartet auf die Position
         {%- elif stopp %}Stopp nach 3 Versuchen
-        {%- elif handpause %}Handpause
+        {%- elif handpause and not nacht_faellig %}Handpause
+        {%- elif nacht and not nacht_faellig %}Nachtmodus
         {%- elif not is_state(fensterkontakt, 'off') %}Fenster offen
-        {%- elif p_motor is none %}kein Ziel, siehe grund
-        {%- elif position == p_motor or (bestaetigt and bezug_alt == p_motor) %}am Ziel
-        {%- elif p_motor > position and not nach_oeffnungszeit %}vor der Öffnungszeit
-        {%- elif p_motor > position and not vor_untergang %}nach Sonnenuntergang
-        {%- elif nicht_ausgefuehrt and (genug_aenderung or tisch_fahrt) %}
+        {%- elif soll is none %}kein Ziel, siehe grund
+        {%- elif am_ziel %}am Ziel
+        {%- elif soll > position and not nach_oeffnungszeit %}vor der Öffnungszeit
+        {%- elif soll > position and not vor_untergang %}nach Sonnenuntergang
+        {%- elif soll > position and verpasst and not hand_geoeffnet %}Morgen-Öffnen verpasst
+        {%- elif nicht_ausgefuehrt and (genug_aenderung or tisch_fahrt
+              or nacht_faellig or morgen_faellig) %}
           {{- 'Fahrt' if seit_befehl >= versuch_abstand | float * 60
               else 'neuer Versuch wartet' }}
+        {%- elif nacht_faellig or morgen_faellig %}Fahrt
         {%- elif tisch_fahrt and seit_befehl >= tisch_abstand | float * 60 %}Fahrt
         {%- elif not (genug_aenderung or tisch_fahrt) %}Änderung zu klein
         {%- elif genug_aenderung and seit_befehl >= fahrt_abstand | float * 60 %}Fahrt
@@ -1334,18 +1491,26 @@ actions:
       # −1 = kein Bezug: solange eine Pause läuft, am Ende einer Handpause und
       # wenn die Öffnungszeit den Stopp aufhebt. Danach wird die erste sichere
       # Position der Bezug, auch bei offenem Fenster.
+      # Steht das Morgen-Öffnen aus und ist die Position noch nicht sicher,
+      # bleibt so lange der alte Bezug: −1 mit über 5 % hieße beim nächsten
+      # Lauf „am Ende einer Pause offen“, also erfolgt ohne Fahrt.
       ohne_bezug: "{{ bezug_alt < 0 or pausiert or hand_vorbei or stopp_frei }}"
       neuer_bezug: >-
         {{ ohne_bezug and not erster_lauf and not pausiert
            and position is not none and not faehrt and not wartet }}
       bezug: >-
-        {%- if fahren %}{{ p_motor }}
+        {%- if fahren %}{{ soll }}
         {%- elif neuer_bezug %}{{ position }}
-        {%- elif ohne_bezug %}-1
+        {%- elif ohne_bezug and (pausiert or not ausstehend) %}-1
         {%- else %}{{ bezug_alt }}
         {%- endif %}
+      # Nie genau 00:00:00: Zusammen mit −1 (Pause) sähe das beim nächsten Lauf
+      # wie neue Helfer aus (erster_lauf).
       befehl_zeit: >-
-        {{ jetzt if fahren else (0 if erster_lauf else befehl_zeit_alt) }}
+        {%- if fahren %}
+          {{- jetzt + (1 if jetzt | timestamp_custom('%H%M%S') == '000000' else 0) }}
+        {%- else %}{{ 0 if erster_lauf else befehl_zeit_alt }}
+        {%- endif %}
       # Beim Senden die Position davor (ADR-0004), nach der Bestätigung und in
       # der Handpause der Befehl. Ein weiterer Versuch zählt nur hoch; der
       # dritte erfolglose zusammen mit dem Stopp.
@@ -1356,7 +1521,8 @@ actions:
         {%- elif (bestaetigt or handpause) and not pausiert %}{{ bezug_alt }}
         {%- else %}{{ ausgang_alt }}
         {%- endif %}
-      hand: "{{ hand_seit if handpause else 0 }}"
+      # Schließt der Nachtmodus, endet die Handpause.
+      hand: "{{ hand_seit if handpause and not fahren else 0 }}"
 
   # Helfer nur schreiben, wenn sich etwas ändert: Bei „Modus warm“ zählt
   # last_changed, und jede Schreibung landete sonst in der Datenbank.
@@ -1400,6 +1566,36 @@ actions:
           entity_id: !input handpause_helfer
         data:
           timestamp: "{{ hand }}"
+  - alias: Helfer „Morgen-Öffnen zuletzt erfolgt“
+    if:
+      - condition: template
+        value_template: "{{ steuerung_ok and grenzen_ok and morgen_erfolgt != morgen_erfolgt_roh }}"
+    then:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: !input morgen_erfolgt_helfer
+        data:
+          timestamp: "{{ morgen_erfolgt }}"
+  - alias: Helfer „Morgen-Öffnen zuletzt verpasst“
+    if:
+      - condition: template
+        value_template: "{{ steuerung_ok and grenzen_ok and morgen_verpasst != morgen_verpasst_roh }}"
+    then:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: !input morgen_verpasst_helfer
+        data:
+          timestamp: "{{ morgen_verpasst }}"
+  - alias: Helfer „Nachtmodus zuletzt erledigt“
+    if:
+      - condition: template
+        value_template: "{{ steuerung_ok and grenzen_ok and nacht_erledigt != nacht_erledigt_roh }}"
+    then:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: !input nacht_erledigt_helfer
+        data:
+          timestamp: "{{ nacht_erledigt }}"
   - alias: Helfer „Letzter Befehl – Position“
     if:
       - condition: template
@@ -1474,4 +1670,4 @@ actions:
         target:
           entity_id: !input rollladen
         data:
-          position: "{{ p_motor }}"
+          position: "{{ soll }}"

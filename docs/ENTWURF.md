@@ -515,6 +515,9 @@ unbekannt).
    Position als neuer Bezug. Das gilt auch, solange es noch keinen letzten Befehl gibt. Ist
    der Rollladen am Pausenende nicht verfügbar oder fährt er, gilt die erste Position nach Rückkehr
    und Wartezeit als neuer Bezug; sie entscheidet auch, ob das Morgen-Öffnen als erfolgt gilt (über 5 %).
+   Ob das Morgen-Öffnen als erfolgt gilt (über 5 %), entscheidet die Position nur nach der Pause aus
+   Schritt 1, nicht wenn zur Öffnungszeit eine Handpause oder der Stopp endet. Dann bleibt der letzte
+   Befehl der Bezug, bis die Position sicher ist, und das Morgen-Öffnen fährt.
    War er nicht verfügbar, ohne dass dabei eine Pause endete (Schritt 2), wird weiter mit dem letzten
    Befehl verglichen. Ausnahme: Endet die Handpause, weil der Rollladen wieder unter 5 % am letzten Befehl
    steht, bleibt dieser der Bezug.

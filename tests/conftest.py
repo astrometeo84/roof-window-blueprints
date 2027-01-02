@@ -391,6 +391,9 @@ def make_env(hass: FakeHass) -> Environment:
         timedelta=timedelta,
     )
     env.filters["has_value"] = frisch(hass.fn_has_value)
+    # timestamp_custom wie in HA mit dem Standard local=True: Zeitstempel → Text in Ortszeit.
+    env.filters["timestamp_custom"] = frisch(
+        lambda ts, form: datetime.fromtimestamp(float(ts), hass.jetzt.tzinfo).strftime(form))
     env.filters["as_local"] = frisch(lambda x: x.astimezone(hass.jetzt.tzinfo))
     env.tests["is_state"] = frisch(hass.fn_is_state)
     env.tests["has_value"] = frisch(hass.fn_has_value)

@@ -432,7 +432,9 @@ def zeichnen() -> str:
         ("blau", "Ende der Pause: Nachtmodus nachholen, Beschattung neu bewerten,", False),
         ("blau", "verpasstes Morgen-Öffnen wird nicht nachgeholt", False),
         ("blau", "Nachtmodus: Helfer (input_boolean), an = einmal zu (0 %)", False),
+        ("gruen", "Solange er an ist, fährt sonst nichts", False),
         ("blau", "Öffnungszeit: Helfer (input_datetime, nur Uhrzeit), Morgen-Öffnen", False),
+        ("gruen", "Bis das Morgen-Öffnen erledigt ist, beginnt keine Handpause", False),
     ]
     x_info = fahren.rechte_kante + 40
     y_info = ya1 + 196

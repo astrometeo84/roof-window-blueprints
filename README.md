@@ -12,15 +12,10 @@ Home-Assistant-Blueprints rund um ein Dachfenster (roof window, skylight) mit So
 - **Dachfenster offen – Warnung** (Automations-Blueprint): Meldung bei Regen, beim Weggehen, am Abend
   und bei Wetterwarnungen, solange das Fenster offen ist.
 
-> **Stand:** im Aufbau. „Beschattung“ fährt den Rollladen am Tag, ist aber noch nicht für den
-> Dauerbetrieb: **Bis Schritt 7d fertig ist, den Schalter „Automatik Dachfenster“ außerhalb von Tests aus
-> lassen, bei Frost immer.**
-> Der Nachtmodus fehlt noch: Abends schließt er nicht, morgens öffnet er ab der Öffnungszeit
-> ([Anleitung](docs/anleitung.md#beschattung-im-aufbau)).
-> Fertig sind „Fläche – Sonneneinfall“, „Fläche – Helligkeit aus PV“ und
-> „Dachfenster offen – Warnung“;
-> die übrigen Punkte der Liste beschreiben das Ziel (`docs/ENTWURF.md`). Noch ist kein Release
-> veröffentlicht.
+> **Stand:** Alle vier Blueprints sind umgesetzt. „Beschattung“ ist mit Nachtmodus und Morgen-Öffnen noch
+> nicht im Alltag erprobt ([Anleitung](docs/anleitung.md#beschattung)). **Bei Frost den Schalter „Automatik
+> Dachfenster“ aus lassen:** Der Blueprint erkennt Eis und Schnee nicht.
+> Noch ist kein Release veröffentlicht.
 
 ![Skizze: Ausrichtung, Neigung, Einfallswinkel, Helligkeit aus der PV und Maße des Raums](docs/bilder/dachfenster-geometrie.svg)
 

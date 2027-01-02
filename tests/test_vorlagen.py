@@ -1366,7 +1366,9 @@ B = {
     "pause": "input_boolean.t_pause", "automatik": "input_boolean.t_automatik",
     "oeffnungszeit": "input_datetime.t_oeffnung", "befehl_position_helfer": "input_number.t_befehl",
     "befehl_zeit_helfer": "input_datetime.t_befehl", "ausgangsposition_helfer": "input_number.t_ausgang",
-    "handpause_helfer": "input_datetime.t_hand",
+    "handpause_helfer": "input_datetime.t_hand", "nachtmodus": "input_boolean.t_nacht",
+    "morgen_erfolgt_helfer": "input_datetime.t_erfolgt", "morgen_verpasst_helfer": "input_datetime.t_verpasst",
+    "nacht_erledigt_helfer": "input_datetime.t_erledigt",
 }
 RAUM, TISCH = "binary_sensor.t_raum", "binary_sensor.t_tisch"
 # Beispielmaße aus docs/ENTWURF.md 4.3 (äußere Vorgabe).
@@ -1414,13 +1416,20 @@ def _zeitpunkt(ts: float, tz=timezone.utc) -> dict:
 
 def _ausfuehrung(hass, pos=100, zustand=None, bezug=None, vor=LANGE, ausgang=None, automatik="on",
                  pause="off", fenster="off", oeffnung=(7, 0), untergang=timedelta(hours=4), seit=LANGE,
-                 hand=None):
+                 hand=None, pause_seit=timedelta(minutes=1), nacht="off", nacht_seit=LANGE, erfolgt=0,
+                 verpasst=None, erledigt=None):
     """Rollladen, Fenster, Schalter und Helfer des letzten Befehls (``vor`` = Alter des Befehls).
 
     Ohne ``bezug`` steht der Rollladen dort, wohin ihn die Automatik zuletzt gefahren hat.
-    ``hand`` = Alter der Handpause, None = keine.
+    ``hand`` = Alter der Handpause, None = keine. ``erfolgt``, ``verpasst`` (Morgen-Öffnen) und ``erledigt``
+    (Nachtmodus) = vor wie vielen Minuten, None = nie. Standard: Morgen-Öffnen gerade erfolgt.
     """
     jetzt = hass.jetzt
+    for name, minuten in (("morgen_erfolgt_helfer", erfolgt), ("morgen_verpasst_helfer", verpasst),
+                          ("nacht_erledigt_helfer", erledigt)):
+        hass.set(B[name], "x", **_zeitpunkt(
+            0 if minuten is None else (jetzt - timedelta(minutes=minuten)).timestamp(), jetzt.tzinfo))
+    hass.set(B["nachtmodus"], nacht).seit(B["nachtmodus"], jetzt - nacht_seit)
     if bezug is None:
         bezug = 100 if pos is None else pos
     hass.set(B["handpause_helfer"], "x", **_zeitpunkt(
@@ -1428,6 +1437,7 @@ def _ausfuehrung(hass, pos=100, zustand=None, bezug=None, vor=LANGE, ausgang=Non
     zustand = zustand or ("closed" if pos == 0 else "open")
     hass.set(B["rollladen"], zustand, current_position=pos).seit(B["rollladen"], jetzt - seit)
     hass.set(B["fensterkontakt"], fenster).set(B["pause"], pause).set(B["automatik"], automatik)
+    hass.seit(B["pause"], jetzt - pause_seit).seit(B["automatik"], jetzt - pause_seit)
     h, m = oeffnung
     hass.set(B["oeffnungszeit"], f"{h:02}:{m:02}:00", has_date=False, has_time=True, hour=h, minute=m,
              second=0, timestamp=h * 3600 + m * 60)
@@ -3140,3 +3150,475 @@ class TestBeschattungHand:
         _lauf_mit(schatten, hass, **e)
         hass.set(B["automatik"], "on")
         assert _fahrten(_lauf_mit(schatten, hass, **e)[1]) == [20]
+
+
+ABEND = JETZT.replace(hour=22)
+MORGEN = JETZT.replace(hour=7)
+NACH_UNTERGANG = timedelta(hours=18)
+
+
+def _ts(hass, name):
+    return hass.states[B[name]][1]["timestamp"]
+
+
+def _angekommen(hass, pos=None):
+    """Der Rollladen hat den letzten Befehl ausgeführt (oder steht auf ``pos``)."""
+    return _stelle(hass, int(_zahl(hass, "befehl_position_helfer")) if pos is None else pos)
+
+
+class TestBeschattungNacht:
+    """Baustein 4.3, Schritt 6, Punkt 4: Nachtmodus."""
+
+    @staticmethod
+    def _abend(bp, pos=100, bezug=None, ziel=100, nacht_seit=_min(0), jetzt=ABEND, eingaben=None, **aus):
+        return _fahre(bp, ziel, eingaben, **{
+            "jetzt": jetzt, "pos": pos, "bezug": pos if bezug is None else bezug, "nacht": "on",
+            "nacht_seit": nacht_seit, "untergang": NACH_UNTERGANG, **aus})
+
+    @pytest.mark.parametrize(("pos", "bezug", "vor"), [(100, 100, 300), (100, 0, 300), (3, 3, 3), (40, 40, 3)])
+    def test_schliesst_ohne_mindestaenderung_und_abstand(self, schatten, pos, bezug, vor):
+        hass, w, g = self._abend(schatten, pos, bezug, vor=_min(vor))
+        assert _fahrten(g) == [0] and w["fahrt_grund"] == "Fahrt"
+        assert (_zahl(hass, "befehl_position_helfer"), _zahl(hass, "ausgangsposition_helfer")) == (0, pos)
+        assert _ts(hass, "nacht_erledigt_helfer") == 0, "erst wenn bestätigt"
+
+    @pytest.mark.parametrize("pos", [0, 3, 4])
+    def test_erledigt_wenn_bestaetigt(self, schatten, pos):
+        hass, w, g = self._abend(schatten, pos, bezug=0, ausgang=100, vor=_min(1), nacht_seit=_min(2))
+        assert _fahrten(g) == [] and _ts(hass, "nacht_erledigt_helfer") == ABEND.timestamp()
+        assert w["fahrt_grund"] == "Nachtmodus"
+
+    @pytest.mark.parametrize("aus", [{}, {"pause": "on"}, {"automatik": "off"}, {"fenster": "on"}])
+    def test_beim_einschalten_schon_zu(self, schatten, aus):
+        """Von Hand oder in der Pause geschlossen; wer danach öffnet, behält seine Position."""
+        hass, _, g = self._abend(schatten, 0, bezug=100, **aus)
+        assert _fahrten(g) == [] and _ts(hass, "nacht_erledigt_helfer") == ABEND.timestamp()
+
+    @pytest.mark.parametrize("aus", [{"zustand": "opening"}, {"ausgang": 0, "vor": _min(1)}])
+    def test_zu_gemeldet_waehrend_er_oeffnet_zaehlt_nicht(self, schatten, aus):
+        """Während der Fahrt und in der Wartezeit ist 0 % noch die alte Position."""
+        hass, _, _ = self._abend(schatten, 0, bezug=100, **aus)
+        assert _ts(hass, "nacht_erledigt_helfer") == 0
+
+    @pytest.mark.parametrize(("erledigt", "nacht_seit", "fahrt"), [
+        (10, _min(10), []), (10, _min(9), [0]), (600, _min(0), [0])])
+    def test_einmal_je_einschalten(self, schatten, erledigt, nacht_seit, fahrt):
+        hass, _, g = self._abend(schatten, 60, bezug=0, erledigt=erledigt, nacht_seit=nacht_seit)
+        assert _fahrten(g) == fahrt
+        assert (_hand(hass) > 0) is (not fahrt), "von Hand geöffnet: neue Handpause"
+
+    def test_schliesst_trotz_handpause_und_beendet_sie(self, schatten):
+        hass, _, g = self._abend(schatten, 60, bezug=100, hand=_min(10))
+        assert _fahrten(g) == [0] and _hand(hass) == 0
+        # Nicht ausgeführt: Der nächste Versuch kommt, obwohl es vorher Handbedienung war.
+        _angekommen(hass, 60)
+        hass.jetzt += _min(5)
+        assert _fahrten(_lauf_mit(schatten, hass)[1]) == [0]
+        assert _zahl(hass, "ausgangsposition_helfer") == 60.1
+
+    @pytest.mark.parametrize("hindernis", [{"fenster": "on"}, {"pause": "on"}, {"automatik": "off"}])
+    def test_wird_nachgeholt(self, schatten, hindernis):
+        hass, _, g = self._abend(schatten, 60, bezug=100, hand=_min(10), **hindernis)
+        assert _fahrten(g) == []
+        hass.set(B["fensterkontakt"], "off").set(B["pause"], "off").set(B["automatik"], "on")
+        hass.jetzt += _min(90)
+        assert _fahrten(_lauf_mit(schatten, hass)[1]) == [0]
+
+    def test_fenster_offen_laesst_die_handpause_weiterlaufen(self, schatten):
+        hass, w, _ = self._abend(schatten, 60, bezug=100, hand=_min(10), fenster="on")
+        assert _hand(hass) > 0 and w["fahrt_grund"] == "Fenster offen"
+
+    def test_nicht_verfuegbar_wird_nachgeholt(self, schatten):
+        hass, _, g = self._abend(schatten, 100, bezug=60, zustand="unavailable")
+        assert _fahrten(g) == []
+        hass.set(B["rollladen"], "open", current_position=100).seit(B["rollladen"], hass.jetzt)
+        for minute, fahrt in ((1, []), (2, [0])):
+            hass.jetzt = ABEND + _min(minute)
+            assert _fahrten(_lauf_mit(schatten, hass)[1]) == fahrt
+
+    @pytest.mark.parametrize(("vor", "fahrt"), [(4, []), (5, [0])])
+    def test_neuer_versuch_ohne_mindestaenderung(self, schatten, vor, fahrt):
+        """Das Ziel der Beschattung (55) liegt nah an der Position, zählt nachts aber nicht."""
+        _, _, g = self._abend(schatten, 60, bezug=0, ausgang=60, vor=_min(vor), ziel=55, nacht_seit=_min(9))
+        assert _fahrten(g) == fahrt
+
+    def test_wartet_auf_den_letzten_befehl(self, schatten):
+        _, w, g = self._abend(schatten, 100, bezug=40, ausgang=100, vor=_min(1))
+        assert _fahrten(g) == [] and w["fahrt_grund"] == "wartet auf die Position"
+
+    def test_drei_versuche_dann_stopp(self, schatten):
+        hass, _, g = self._abend(schatten, 100)
+        fahrten, meldungen = [0] if g else [], []
+        for minute in range(1, 40):
+            _angekommen(hass, 100)
+            hass.jetzt = ABEND + _min(minute)
+            _, g = _lauf_mit(schatten, hass, empfaenger=[HANDY])
+            fahrten += [minute] * len(_fahrten(g))
+            meldungen += _meldungen(g)
+        assert fahrten == [0, 5, 10] and len(meldungen) <= 1
+        assert _zahl(hass, "ausgangsposition_helfer") == 100.3 and _ts(hass, "nacht_erledigt_helfer") == 0
+
+    def test_stopp_gilt_auch_fuer_den_nachtmodus(self, schatten):
+        _, w, g = self._abend(schatten, 100, bezug=40, ausgang=100.3)
+        assert _fahrten(g) == [] and w["fahrt_grund"] == "Stopp nach 3 Versuchen"
+
+    @pytest.mark.parametrize(("pos", "ziel"), [(50, 100), (100, 20), (0, 100)])
+    def test_am_tag_faehrt_nur_der_nachtmodus(self, schatten, pos, ziel):
+        """Nachtmodus vor Sonnenuntergang an und erledigt: Beschattung und Morgen-Öffnen warten."""
+        for morgen in ({}, {"erfolgt": None}):
+            _, w, g = _fahre(schatten, ziel, pos=pos, nacht="on", nacht_seit=_min(60), erledigt=50, **morgen)
+            assert _fahrten(g) == [] and w["fahrt_grund"] == "Nachtmodus"
+
+    @pytest.mark.parametrize(("aus", "grund"), [
+        ({}, "Fahrt"), ({"untergang": NACH_UNTERGANG}, "nach Sonnenuntergang"),
+        ({"oeffnung": (12, 1)}, "vor der Öffnungszeit")])
+    def test_nach_dem_nachtmodus(self, schatten, aus, grund):
+        _, w, g = _fahre(schatten, 100, pos=0, nacht="off", nacht_seit=_min(1), erledigt=60, **aus)
+        assert w["fahrt_grund"] == grund and _fahrten(g) == ([100] if grund == "Fahrt" else [])
+
+    @pytest.mark.parametrize(("name", "wert"), [
+        ("sonneneinfall", "unavailable"), ("sun.sun", "unavailable"), ("helligkeit", "unavailable"),
+        ("temperatur_innen", "unknown"), ("temperatur_aussen", "unknown")])
+    def test_laeuft_bei_ausfall_der_sensoren(self, schatten, name, wert):
+        hass, _ = _bereit(100, jetzt=ABEND, nacht="on", nacht_seit=_min(0))
+        hass.set(B.get(name, name), wert)
+        assert _fahrten(_lauf_mit(schatten, hass)[1]) == [0]
+
+    def test_laeuft_bei_ungueltigen_stuetzpunkten(self, schatten):
+        assert _fahrten(self._abend(schatten, eingaben={"stuetzpunkte": [{"position": 5, "glas": 0}]})[2]) == [0]
+
+    @pytest.mark.parametrize("wert", ["unavailable", "unknown", None])
+    @pytest.mark.parametrize("name", [
+        "nachtmodus", "morgen_erfolgt_helfer", "morgen_verpasst_helfer", "nacht_erledigt_helfer"])
+    def test_helfer_ohne_wert(self, schatten, name, wert):
+        hass, _ = _bereit(100, pos=40, bezug=40)
+        if wert is None:
+            del hass.states[B[name]]
+        else:
+            hass.set(B[name], wert)
+        w, g = _lauf_mit(schatten, hass)
+        assert w["fahrt_grund"] == "Helfer ohne Wert" and not any(a and a != B["sonne_helfer"] for _, a, _ in g)
+
+    @pytest.mark.parametrize("fehlt", ["has_date", "has_time"])
+    @pytest.mark.parametrize("name", ["morgen_erfolgt_helfer", "morgen_verpasst_helfer", "nacht_erledigt_helfer"])
+    def test_helfer_ohne_datum_oder_uhrzeit(self, schatten, name, fehlt):
+        hass, _ = _bereit(100, pos=40, bezug=40)
+        hass.states[B[name]][1][fehlt] = False
+        assert _lauf_mit(schatten, hass)[0]["fahrt_grund"] == "Helfer ohne Wert"
+
+    # --- Mitternacht ------------------------------------------------------------------------
+    @pytest.mark.parametrize(("sekunde", "gespeichert"), [(0, 1), (1, 1), (2, 2)])
+    def test_befehl_um_mitternacht_nie_als_null_uhr(self, schatten, sekunde, gespeichert):
+        """00:00:00 und Position −1 sähen nach einer Pause wie der allererste Start aus."""
+        mitternacht = JETZT.replace(hour=0)
+        hass, _, g = self._abend(schatten, 100, jetzt=mitternacht + timedelta(seconds=sekunde))
+        assert _fahrten(g) == [0]
+        assert _ts(hass, "befehl_zeit_helfer") == mitternacht.timestamp() + gespeichert
+        # Gleich darauf, noch vor der gespeicherten Sekunde: weiter Wartezeit, keine Handpause.
+        _angekommen(hass, 100)
+        hass.seit(B["rollladen"], hass.jetzt - LANGE)
+        w, g = _lauf_mit(schatten, hass)
+        assert w["fahrt_grund"] == "wartet auf die Position" and _hand(hass) == 0
+        # Pause in der Nacht: kein erster Lauf.
+        hass.set(B["automatik"], "off")
+        hass.jetzt += _min(10)
+        _lauf_mit(schatten, hass)
+        hass.jetzt += _min(1)
+        assert _lauf_mit(schatten, hass)[0]["fahrt_grund"] == "pausiert"
+
+    def test_befehl_zur_vollen_stunde_bleibt_genau(self, schatten):
+        hass, _, _ = self._abend(schatten, 100)
+        assert _ts(hass, "befehl_zeit_helfer") == ABEND.timestamp()
+
+
+class TestBeschattungMorgen:
+    """Baustein 4.3, Schritt 6, Punkte 1 und 4: Morgen-Öffnen, ausstehend, erfolgt, verpasst."""
+
+    @staticmethod
+    def _morgen(bp, ziel=100, minute=0, pos=0, **aus):
+        """Um 7:00 ist Öffnungszeit, gestern wurde geöffnet, nachts war er zu."""
+        return _fahre(bp, ziel, **{
+            "jetzt": MORGEN + _min(minute), "pos": pos, "nacht_seit": _min(5), "erfolgt": 1440 + minute - 1,
+            "untergang": timedelta(hours=9), **aus})
+
+    @pytest.mark.parametrize(("pos", "ziel"), [(0, 100), (0, 30), (50, 45), (40, 50), (100, 20), (30, 0)])
+    def test_faehrt_direkt_aufs_ziel(self, schatten, pos, ziel):
+        """Ohne Mindeständerung und ohne Abstand, in beide Richtungen."""
+        hass, w, g = self._morgen(schatten, ziel, pos=pos, vor=_min(3))
+        assert _fahrten(g) == [ziel] and w["fahrt_grund"] == "Fahrt"
+        assert _ts(hass, "morgen_erfolgt_helfer") < MORGEN.timestamp(), "erst wenn bestätigt"
+
+    def test_nicht_vor_der_oeffnungszeit(self, schatten):
+        hass, w, g = self._morgen(schatten, minute=-1)
+        assert _fahrten(g) == [] and w["fahrt_grund"] == "vor der Öffnungszeit"
+        # Auch wenn es gestern ausfiel: nachts wird nichts nachgeholt.
+        _, w, g = self._morgen(schatten, minute=-1, erfolgt=None)
+        assert _fahrten(g) == [] and w["fahrt_grund"] == "vor der Öffnungszeit"
+
+    def test_nicht_nach_sonnenuntergang(self, schatten):
+        _, w, g = self._morgen(schatten, minute=600, untergang=NACH_UNTERGANG)
+        assert _fahrten(g) == [] and w["fahrt_grund"] == "nach Sonnenuntergang"
+
+    @pytest.mark.parametrize("erfolgt", [0, 180])
+    def test_einmal_am_tag(self, schatten, erfolgt):
+        """Danach gilt wieder der Fahrt-Filter."""
+        _, w, g = self._morgen(schatten, 90, minute=180, pos=100, erfolgt=erfolgt)
+        assert _fahrten(g) == [] and w["fahrt_grund"] == "Änderung zu klein"
+
+    def test_nachtmodus_noch_an_wird_nachgeholt(self, schatten):
+        hass, w, g = self._morgen(schatten, nacht="on", nacht_seit=_min(540), erledigt=530)
+        assert _fahrten(g) == [] and w["fahrt_grund"] == "Nachtmodus"
+        hass.jetzt += _min(45)
+        hass.set(B["nachtmodus"], "off").seit(B["nachtmodus"], hass.jetzt)
+        assert _fahrten(_lauf_mit(schatten, hass)[1]) == [100]
+
+    def test_fenster_offen_wird_nachgeholt(self, schatten):
+        hass, _, g = self._morgen(schatten, fenster="on")
+        assert _fahrten(g) == []
+        hass.jetzt += _min(200)
+        hass.set(B["fensterkontakt"], "off")
+        assert _fahrten(_lauf_mit(schatten, hass)[1]) == [100]
+
+    def test_nicht_verfuegbar_wird_nachgeholt(self, schatten):
+        hass, _, g = self._morgen(schatten, zustand="unavailable")
+        hass.set(B["rollladen"], "closed", current_position=0).seit(B["rollladen"], hass.jetzt)
+        hass.jetzt += _min(2)
+        assert _fahrten(g) == [] and _fahrten(_lauf_mit(schatten, hass)[1]) == [100]
+
+    def test_home_assistant_lief_nicht(self, schatten):
+        assert _fahrten(self._morgen(schatten, minute=90, anlass="start")[2]) == [100]
+
+    @pytest.mark.parametrize(("vor", "fahrt"), [(4, []), (5, [44])])
+    def test_neuer_versuch_ohne_mindestaenderung(self, schatten, vor, fahrt):
+        _, _, g = self._morgen(schatten, 44, minute=10, pos=50, bezug=44, ausgang=50, vor=_min(vor))
+        assert _fahrten(g) == fahrt
+
+    def test_drei_versuche_mit_abstand(self, schatten):
+        hass, _, g = self._morgen(schatten)
+        fahrten = [0] if _fahrten(g) else []
+        for minute in range(1, 30):
+            _angekommen(hass, 0)
+            hass.jetzt = MORGEN + _min(minute)
+            fahrten += [minute] * len(_fahrten(_lauf_mit(schatten, hass)[1]))
+        assert fahrten == [0, 5, 10] and _zahl(hass, "ausgangsposition_helfer") == 0.3
+        assert _ts(hass, "morgen_erfolgt_helfer") < MORGEN.timestamp()
+
+    # --- Erfolgt ------------------------------------------------------------------------------
+    @pytest.mark.parametrize(("bezug", "pos"), [(100, 99), (40, 40)])
+    def test_erfolgt_wenn_bestaetigt(self, schatten, bezug, pos):
+        """Auch wenn das Ziel inzwischen ein anderes ist: Dann gilt schon wieder der Fahrt-Filter."""
+        hass, w, g = self._morgen(schatten, 30, minute=3, pos=pos, bezug=bezug, ausgang=0, vor=_min(3))
+        assert _ts(hass, "morgen_erfolgt_helfer") == hass.jetzt.timestamp() and _fahrten(g) == []
+
+    @pytest.mark.parametrize("ziel", [0, 100])
+    def test_erfolgt_wenn_schon_am_ziel(self, schatten, ziel):
+        """Auch bei Ziel 0 % und auch von Hand dorthin gestellt: keine Handpause."""
+        for bezug in (ziel, 50):
+            hass, w, g = self._morgen(schatten, ziel, pos=ziel, bezug=bezug)
+            assert _ts(hass, "morgen_erfolgt_helfer") == MORGEN.timestamp() and _fahrten(g) == []
+            hass.jetzt += _min(1)
+            assert _lauf_mit(schatten, hass, **({"x_max": 0.1, "mindestposition": 0} if ziel == 0 else {})
+                             )[0]["fahrt_grund"] == "am Ziel"
+            assert _hand(hass) == 0
+
+    def test_schliessen_im_nachtmodus_zaehlt_nicht(self, schatten):
+        """Nachtmodus schloss erst nach der Öffnungszeit; sein Befehl ist bestätigt."""
+        hass, _, g = self._morgen(schatten, minute=40, pos=0, bezug=0, vor=_min(30), nacht_seit=_min(1))
+        assert _fahrten(g) == [100] and _ts(hass, "morgen_erfolgt_helfer") < MORGEN.timestamp()
+
+    def test_im_nachtmodus_nicht_erfolgt(self, schatten):
+        """Steht er zufällig am Ziel (0 %), wartet das Morgen-Öffnen trotzdem auf das Ende."""
+        hass, _, _ = self._morgen(schatten, 0, nacht="on", nacht_seit=_min(540), erledigt=530)
+        assert _ts(hass, "morgen_erfolgt_helfer") < MORGEN.timestamp()
+
+    @pytest.mark.parametrize("aus", [
+        {"pause": "on"}, {"automatik": "off"}, {"zustand": "opening"}, {"seit": _min(1)}])
+    @pytest.mark.parametrize("verpasst", [None, 90])
+    def test_ueber_fuenf_prozent_erst_am_ende_der_pause_und_sicher(self, schatten, verpasst, aus):
+        """Nicht schon in der Pause, während der Fahrt oder in der Wartezeit danach."""
+        for bezug in (-1, 0):
+            hass, _, g = self._morgen(schatten, minute=90, pos=60, bezug=bezug, verpasst=verpasst, **aus)
+            assert _ts(hass, "morgen_erfolgt_helfer") < MORGEN.timestamp() and _fahrten(g) == []
+
+    def test_ausstehend_erst_ab_der_oeffnungszeit(self, schatten):
+        """Gestern ausgefallen: Nachts beginnt trotzdem eine normale Handpause."""
+        hass, _, _ = self._morgen(schatten, minute=-60, pos=50, bezug=0, erfolgt=None)
+        assert _hand(hass) > 0
+
+    def test_befehl_vor_der_oeffnungszeit_zaehlt_nicht(self, schatten):
+        hass, _, g = self._morgen(schatten, minute=1, pos=0, bezug=0, vor=_min(2))
+        assert _fahrten(g) == [100]
+
+    # --- Verstellen von Hand verhindert es nicht --------------------------------------------------
+    def test_kurz_vorher_verstellt(self, schatten):
+        """Um 6:59 verstellt, erst nach der Öffnungszeit erkannt: keine Handpause."""
+        hass, _, g = self._morgen(schatten, minute=-1, pos=50, bezug=0, seit=_min(0))
+        assert _fahrten(g) == [] and _hand(hass) == 0
+        hass.jetzt = MORGEN + _min(1)
+        _, g = _lauf_mit(schatten, hass)
+        assert _fahrten(g) == [100] and _hand(hass) == 0
+
+    def test_laufende_handpause(self, schatten):
+        hass, _, g = self._morgen(schatten, pos=50, bezug=0, hand=_min(60))
+        assert _fahrten(g) == [100] and _hand(hass) == 0
+
+    def test_erneut_verstellt_genau_zur_oeffnungszeit(self, schatten):
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=50, bezug=0, hand=_min(60), oeffnung=(12, 0), erfolgt=1439)
+        _, g = _lauf_mit(schatten, hass, _stelle(hass, 30))
+        assert _fahrten(g) == [100] and _hand(hass) == 0
+
+    def test_inzwischen_verstellt_bei_offenem_fenster(self, schatten):
+        hass, _, _ = self._morgen(schatten, minute=60, pos=50, bezug=0, fenster="on")
+        assert (_hand(hass), _zahl(hass, "befehl_position_helfer")) == (0, 50)
+        assert _ts(hass, "morgen_erfolgt_helfer") < MORGEN.timestamp()
+        hass.jetzt += _min(1)
+        hass.set(B["fensterkontakt"], "off")
+        assert _fahrten(_lauf_mit(schatten, hass)[1]) == [100]
+
+    def test_danach_gilt_die_handpause_wieder(self, schatten):
+        hass, w, g = self._morgen(schatten, minute=60, pos=50, bezug=100, erfolgt=30)
+        assert _hand(hass) > 0 and _fahrten(g) == [] and w["fahrt_grund"] == "Handpause"
+
+    # --- Ausfälle -------------------------------------------------------------------------------
+    def test_ohne_einfallswinkel_auf_100(self, schatten):
+        hass, e = _bereit(40, jetzt=MORGEN, pos=0, erfolgt=1439)
+        hass.set(B["sonneneinfall"], "unavailable")
+        assert _fahrten(_lauf_mit(schatten, hass, **e)[1]) == [100]
+        hass.set(B["morgen_erfolgt_helfer"], "x", **_zeitpunkt(MORGEN.timestamp()))
+        _angekommen(hass, 0)
+        hass.set(B["befehl_position_helfer"], "0.0", min=-1.0, max=100.0, step=1.0)
+        w, g = _lauf_mit(schatten, hass, **e)
+        assert _fahrten(g) == [] and w["fahrt_grund"] == "kein Ziel, siehe grund", "nur das Morgen-Öffnen"
+
+    def test_ohne_sonnenstand_wartet_es(self, schatten):
+        hass, _ = _bereit(100, jetzt=MORGEN, pos=0, erfolgt=1439)
+        sonne = hass.states["sun.sun"]
+        einfall = hass.states[B["sonneneinfall"]]
+        hass.set("sun.sun", "unavailable").set(B["sonneneinfall"], "unavailable")
+        w, g = _lauf_mit(schatten, hass)
+        assert _fahrten(g) == [] and w["fahrt_grund"] == "kein Ziel, siehe grund"
+        hass.states["sun.sun"], hass.states[B["sonneneinfall"]] = sonne, einfall
+        assert _fahrten(_lauf_mit(schatten, hass)[1]) == [100]
+
+    def test_ungueltige_stuetzpunkte_kein_oeffnen(self, schatten):
+        assert _fahrten(self._morgen(schatten, eingaben={"stuetzpunkte": [{"position": 5, "glas": 0}]})[2]) == []
+
+    # --- Verpasst ---------------------------------------------------------------------------------
+    @pytest.mark.parametrize("aus", [{"pause": "on"}, {"automatik": "off"}])
+    @pytest.mark.parametrize(("seit", "verpasst"), [(timedelta(seconds=1), True), (_min(600), True), (_min(0), False)])
+    def test_verpasst_nur_wenn_die_pause_schon_vorher_lief(self, schatten, aus, seit, verpasst):
+        hass, _, g = self._morgen(schatten, pause_seit=seit, **aus)
+        assert _fahrten(g) == []
+        assert _ts(hass, "morgen_verpasst_helfer") == (MORGEN.timestamp() if verpasst else 0)
+        hass.set(B["pause"], "off").set(B["automatik"], "on")
+        hass.jetzt += _min(30)
+        w, g = _lauf_mit(schatten, hass)
+        assert _fahrten(g) == ([] if verpasst else [100])
+        assert w["fahrt_grund"] == ("Morgen-Öffnen verpasst" if verpasst else "Fahrt")
+
+    def test_zweite_pause_spaeter_zaehlt_nicht(self, schatten):
+        """Eine der beiden Pausen lief schon vorher, die andere begann danach."""
+        for frueh, spaet in (("pause", "automatik"), ("automatik", "pause")):
+            hass, _ = _bereit(100, jetzt=MORGEN + _min(5), pos=0, erfolgt=1440, pause="on", automatik="off")
+            hass.seit(B[frueh], MORGEN - _min(30)).seit(B[spaet], MORGEN + _min(2))
+            _lauf_mit(schatten, hass)
+            assert _ts(hass, "morgen_verpasst_helfer") == hass.jetzt.timestamp()
+
+    def test_pause_vor_der_oeffnungszeit_beendet(self, schatten):
+        hass, _, g = self._morgen(schatten, pause_seit=_min(1))
+        assert _fahrten(g) == [100] and _ts(hass, "morgen_verpasst_helfer") == 0
+
+    def test_schon_erfolgt_wird_nicht_verpasst(self, schatten):
+        hass, _, _ = self._morgen(schatten, minute=60, pause="on", pause_seit=_min(600), erfolgt=30)
+        assert _ts(hass, "morgen_verpasst_helfer") == 0
+
+    def test_verpasst_nur_einmal_geschrieben(self, schatten):
+        hass, _, g = self._morgen(schatten, minute=60, pause="on", pause_seit=_min(600), verpasst=60)
+        assert _ts(hass, "morgen_verpasst_helfer") == MORGEN.timestamp()
+
+    @pytest.mark.parametrize(("pos", "offen"), [(4, False), (5, False), (6, True), (60, True)])
+    def test_verpasst_dann_von_hand_geoeffnet(self, schatten, pos, offen):
+        """Zählt als Morgen-Öffnen, nicht als Handbedienung; die Automatik übernimmt wieder."""
+        hass, w, g = self._morgen(schatten, minute=90, pos=pos, bezug=0, verpasst=90)
+        if offen:
+            assert _ts(hass, "morgen_erfolgt_helfer") == hass.jetzt.timestamp()
+            assert _hand(hass) == 0 and _fahrten(g) == [100]
+        else:
+            assert _ts(hass, "morgen_erfolgt_helfer") < MORGEN.timestamp() and _fahrten(g) == []
+
+    def test_verpasst_erst_fuenf_dann_weiter_geoeffnet(self, schatten):
+        """Bei 5 % begann eine Handpause; das Öffnen beendet sie."""
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=5, bezug=0, hand=_min(10), erfolgt=1440, verpasst=300)
+        _, g = _lauf_mit(schatten, hass, _stelle(hass, 60))
+        assert _hand(hass) == 0 and _ts(hass, "morgen_erfolgt_helfer") == JETZT.timestamp()
+        assert _fahrten(g) == [100]
+
+    def test_verpasst_und_bei_offenem_fenster_geoeffnet(self, schatten):
+        hass, _, g = self._morgen(schatten, minute=90, pos=60, bezug=0, verpasst=90, fenster="on")
+        assert _fahrten(g) == [] and (_hand(hass), _zahl(hass, "befehl_position_helfer")) == (0, 60)
+
+    def test_verpasst_waehrend_der_fahrt_noch_nicht(self, schatten):
+        hass, _, _ = self._morgen(schatten, minute=90, pos=60, bezug=0, verpasst=90, zustand="opening")
+        assert _ts(hass, "morgen_erfolgt_helfer") < MORGEN.timestamp()
+
+    @pytest.mark.parametrize(("pos", "erfolgt"), [(0, False), (5, False), (6, True), (60, True)])
+    @pytest.mark.parametrize("verpasst", [None, 90])
+    def test_ende_einer_pause_nach_der_oeffnungszeit(self, schatten, pos, erfolgt, verpasst):
+        """Über 5 % offen: gilt als erfolgt, dann gilt der Fahrt-Filter (hier: Änderung zu klein)."""
+        ziel = pos + 10
+        hass, w, g = self._morgen(schatten, ziel, minute=90, pos=pos, bezug=-1, verpasst=verpasst)
+        assert (_ts(hass, "morgen_erfolgt_helfer") == hass.jetzt.timestamp()) is erfolgt
+        if erfolgt:
+            assert _fahrten(g) == [] and w["fahrt_grund"] == "Änderung zu klein"
+        else:
+            assert _fahrten(g) == ([] if verpasst else [ziel])
+
+    def test_naechster_tag_beginnt_neu(self, schatten):
+        assert _fahrten(self._morgen(schatten, verpasst=1440)[2]) == [100]
+
+    def test_zeitpunkt_in_der_zukunft_zaehlt_wie_keiner(self, schatten):
+        """Uhr verstellt: sonst bliebe er bis dahin zu."""
+        for name in ("erfolgt", "verpasst"):
+            assert _fahrten(self._morgen(schatten, vor=_min(3), **{"erfolgt": 1440, name: -600})[2]) == [100]
+        _, _, g = TestBeschattungNacht._abend(schatten, 100, erledigt=-600)
+        assert _fahrten(g) == [0]
+
+    # --- Erster Lauf --------------------------------------------------------------------------------
+    @pytest.mark.parametrize(("pos", "erfolgt"), [(5, False), (6, True)])
+    def test_erster_lauf(self, schatten, pos, erfolgt):
+        hass, e = _bereit(100, pos=pos, bezug=-1, vor=JETZT.replace(hour=0).timestamp(), erfolgt=720, verpasst=720,
+                          erledigt=720)
+        _, g = _lauf_mit(schatten, hass)
+        assert _fahrten(g) == []
+        assert [_ts(hass, n) for n in ("morgen_erfolgt_helfer", "morgen_verpasst_helfer",
+                                       "nacht_erledigt_helfer")] == [0, 0, 0]
+        hass.jetzt += _min(1)
+        _, g = _lauf_mit(schatten, hass)
+        assert (_ts(hass, "morgen_erfolgt_helfer") > 0) is erfolgt and _fahrten(g) == [100]
+
+    def test_erster_lauf_waehrend_pause_und_nachtmodus(self, schatten):
+        """Auch dann nur Anfangswerte; verpasst oder erledigt trägt erst der nächste Lauf ein."""
+        hass, _ = _bereit(100, pos=0, bezug=-1, vor=JETZT.replace(hour=0).timestamp(), erfolgt=None, pause="on",
+                          pause_seit=_min(600), nacht="on")
+        _lauf_mit(schatten, hass)
+        assert _ts(hass, "morgen_verpasst_helfer") == _ts(hass, "nacht_erledigt_helfer") == 0
+        hass.jetzt += _min(1)
+        _lauf_mit(schatten, hass)
+        assert _ts(hass, "morgen_verpasst_helfer") == _ts(hass, "nacht_erledigt_helfer") == hass.jetzt.timestamp()
+
+    # --- Ganze Nacht ----------------------------------------------------------------------------------
+    def test_ganze_nacht_minute_fuer_minute(self, schatten):
+        """21:50 bis 7:20: Nachtmodus 22:00 bis 6:30, der Rollladen führt jeden Befehl in einer Minute aus."""
+        start = JETZT.replace(hour=21, minute=50)
+        hass, _ = _bereit(100, jetzt=start, untergang=NACH_UNTERGANG, erfolgt=880)
+        fahrten = []
+        for minute in range(570):
+            hass.jetzt = jetzt = start + _min(minute)
+            if minute in (10, 520):
+                hass.set(B["nachtmodus"], "on" if minute == 10 else "off").seit(B["nachtmodus"], jetzt)
+            ausloeser = _angekommen(hass) if hass.states[B["rollladen"]][0] in ("opening", "closing") else None
+            zustand, attrs = hass.states["sun.sun"]
+            hass.set("sun.sun", zustand, **{**attrs, "next_setting": "2026-12-18T16:00:00+00:00"})
+            for p in _fahrten(_lauf_mit(schatten, hass, ausloeser)[1]):
+                fahrten.append((jetzt.strftime("%H:%M"), p))
+        assert fahrten == [("22:00", 0), ("07:00", 100)] and _hand(hass) == 0

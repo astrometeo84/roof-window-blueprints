@@ -69,7 +69,8 @@ nicht durch den Nachtmodus. Ihr Ende beendet auch eine Handpause. _Nicht:_ Handp
 
 **Morgen-Öffnen**: erste Fahrt der Automatik ab der Öffnungszeit, auf das aktuelle Ziel der
 Beschattung. **Ausstehend**, bis sie erfolgt ist; **verpasst** nur, wenn zur Öffnungszeit selbst
-eine Pause lief. Auch Öffnen von Hand über 5 % nach einem verpassten Morgen-Öffnen zählt.
+eine Pause lief. Auch Öffnen von Hand über 5 % nach einem verpassten Morgen-Öffnen zählt. Solange es
+aussteht, beginnt keine Handpause.
 
 **Laibungstiefe d**: Abstand der Innenseite des Glases von der Innenfläche der Schräge, senkrecht zur
 Schräge.

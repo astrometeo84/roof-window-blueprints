@@ -3194,6 +3194,19 @@ class TestBeschattungNacht:
         hass, _, g = self._abend(schatten, 0, bezug=100, **aus)
         assert _fahrten(g) == [] and _ts(hass, "nacht_erledigt_helfer") == ABEND.timestamp()
 
+    @pytest.mark.parametrize(("name", "aus"), [
+        ("nacht_erledigt_helfer", {"jetzt": ABEND, "nacht": "on", "nacht_seit": _min(0)}),
+        ("morgen_erfolgt_helfer", {"pos": 60, "bezug": 0, "verpasst": 90}),
+        ("morgen_verpasst_helfer", {"pause": "on", "pause_seit": _min(600)})])
+    def test_falsch_eingestellter_helfer_schreibt_nichts(self, schatten, name, aus):
+        for minimum in (-1.0, 0.0):
+            hass, _ = _bereit(100, **{"pos": 0, "erfolgt": None, **aus})
+            hass.states[B["befehl_position_helfer"]][1]["min"] = minimum
+            vorher = _ts(hass, name)
+            w, _ = _lauf_mit(schatten, hass)
+            assert (_ts(hass, name) != vorher) is (minimum == -1), minimum
+        assert w["fahrt_grund"] == "Helfer falsch eingestellt"
+
     @pytest.mark.parametrize("aus", [{"zustand": "opening"}, {"ausgang": 0, "vor": _min(1)}])
     def test_zu_gemeldet_waehrend_er_oeffnet_zaehlt_nicht(self, schatten, aus):
         """Während der Fahrt und in der Wartezeit ist 0 % noch die alte Position."""
@@ -3248,6 +3261,7 @@ class TestBeschattungNacht:
 
     def test_drei_versuche_dann_stopp(self, schatten):
         hass, _, g = self._abend(schatten, 100)
+        hass.geraet(HANDY, name="Pixel 1")
         fahrten, meldungen = [0] if g else [], []
         for minute in range(1, 40):
             _angekommen(hass, 100)
@@ -3255,7 +3269,7 @@ class TestBeschattungNacht:
             _, g = _lauf_mit(schatten, hass, empfaenger=[HANDY])
             fahrten += [minute] * len(_fahrten(g))
             meldungen += _meldungen(g)
-        assert fahrten == [0, 5, 10] and len(meldungen) <= 1
+        assert fahrten == [0, 5, 10] and len(meldungen) == 1
         assert _zahl(hass, "ausgangsposition_helfer") == 100.3 and _ts(hass, "nacht_erledigt_helfer") == 0
 
     def test_stopp_gilt_auch_fuer_den_nachtmodus(self, schatten):
@@ -3308,9 +3322,10 @@ class TestBeschattungNacht:
 
     # --- Mitternacht ------------------------------------------------------------------------
     @pytest.mark.parametrize(("sekunde", "gespeichert"), [(0, 1), (1, 1), (2, 2)])
-    def test_befehl_um_mitternacht_nie_als_null_uhr(self, schatten, sekunde, gespeichert):
+    @pytest.mark.parametrize("zone", [timezone.utc, ZoneInfo("Europe/Oslo")])
+    def test_befehl_um_mitternacht_nie_als_null_uhr(self, schatten, sekunde, gespeichert, zone):
         """00:00:00 und Position −1 sähen nach einer Pause wie der allererste Start aus."""
-        mitternacht = JETZT.replace(hour=0)
+        mitternacht = JETZT.replace(hour=0, tzinfo=zone)
         hass, _, g = self._abend(schatten, 100, jetzt=mitternacht + timedelta(seconds=sekunde))
         assert _fahrten(g) == [0]
         assert _ts(hass, "befehl_zeit_helfer") == mitternacht.timestamp() + gespeichert
@@ -3462,6 +3477,28 @@ class TestBeschattungMorgen:
         hass, _, g = self._morgen(schatten, pos=50, bezug=0, hand=_min(60))
         assert _fahrten(g) == [100] and _hand(hass) == 0
 
+    @pytest.mark.parametrize("aus", [
+        {"zustand": "opening"}, {"zustand": "closing"}, {"zustand": "unavailable"}, {"seit": _min(0)}])
+    @pytest.mark.parametrize("vorher", [{"hand": _min(60)}, {"ausgang": 50.3}])
+    @pytest.mark.parametrize("nacht", [False, True])
+    def test_ohne_sichere_position_zur_oeffnungszeit(self, schatten, aus, vorher, nacht):
+        """Handpause oder Stopp endet, bevor die Position sicher ist: Er fährt trotzdem, auch unter 20 %."""
+        if nacht:
+            aus = {**aus, "nacht": "on", "nacht_seit": _min(540), "erledigt": 530}
+        e = {"x_max": 0.1, "mindestposition": 60}
+        hass, _, g = self._morgen(schatten, 60, pos=50, bezug=0, **vorher, **aus)
+        assert _fahrten(g) == [] and _hand(hass) == 0
+        hass.set(B["rollladen"], "open", current_position=50).seit(B["rollladen"], hass.jetzt)
+        for minute in (1, 2, 3):
+            hass.jetzt = MORGEN + _min(minute)
+            assert _ts(hass, "morgen_erfolgt_helfer") < MORGEN.timestamp()
+            if nacht and minute == 3:
+                hass.set(B["nachtmodus"], "off").seit(B["nachtmodus"], hass.jetzt)
+            _, g = _lauf_mit(schatten, hass, **e)
+            assert _fahrten(g) == ([60] if minute == (3 if nacht else 2) else []), minute
+            if _fahrten(g):
+                break
+
     def test_erneut_verstellt_genau_zur_oeffnungszeit(self, schatten):
         hass = _ausfuehrung(_zimmer(raum="on"), pos=50, bezug=0, hand=_min(60), oeffnung=(12, 0), erfolgt=1439)
         _, g = _lauf_mit(schatten, hass, _stelle(hass, 30))
@@ -3506,11 +3543,14 @@ class TestBeschattungMorgen:
     # --- Verpasst ---------------------------------------------------------------------------------
     @pytest.mark.parametrize("aus", [{"pause": "on"}, {"automatik": "off"}])
     @pytest.mark.parametrize(("seit", "verpasst"), [(timedelta(seconds=1), True), (_min(600), True), (_min(0), False)])
-    def test_verpasst_nur_wenn_die_pause_schon_vorher_lief(self, schatten, aus, seit, verpasst):
-        hass, _, g = self._morgen(schatten, pause_seit=seit, **aus)
+    @pytest.mark.parametrize("hindernis", [{}, {"fenster": "on"}, {"zustand": "unavailable"}, {"nacht": "on"}])
+    def test_verpasst_nur_wenn_die_pause_schon_vorher_lief(self, schatten, aus, seit, verpasst, hindernis):
+        """Auch wenn zugleich das Fenster offen, der Rollladen weg oder der Nachtmodus an ist."""
+        hass, _, g = self._morgen(schatten, pause_seit=seit, **aus, **hindernis)
         assert _fahrten(g) == []
         assert _ts(hass, "morgen_verpasst_helfer") == (MORGEN.timestamp() if verpasst else 0)
-        hass.set(B["pause"], "off").set(B["automatik"], "on")
+        hass.set(B["pause"], "off").set(B["automatik"], "on").set(B["fensterkontakt"], "off")
+        hass.set(B["nachtmodus"], "off").set(B["rollladen"], "closed", current_position=0)
         hass.jetzt += _min(30)
         w, g = _lauf_mit(schatten, hass)
         assert _fahrten(g) == ([] if verpasst else [100])
@@ -3572,6 +3612,22 @@ class TestBeschattungMorgen:
             assert _fahrten(g) == [] and w["fahrt_grund"] == "Änderung zu klein"
         else:
             assert _fahrten(g) == ([] if verpasst else [ziel])
+
+    def test_ende_einer_pause_im_nachtmodus(self, schatten):
+        """Über 5 % offen gilt auch dann als erfolgt; gefahren wird erst nach dem Nachtmodus wieder."""
+        hass, w, g = self._morgen(schatten, minute=90, pos=60, bezug=-1, nacht="on", nacht_seit=_min(600),
+                                  erledigt=590)
+        assert _ts(hass, "morgen_erfolgt_helfer") == hass.jetzt.timestamp()
+        assert _fahrten(g) == [] and w["fahrt_grund"] == "Nachtmodus"
+
+    def test_pause_beginnt_erst_nach_der_oeffnungszeit(self, schatten):
+        """Noch ausstehend, dann Pause: Auch dann zählt am Ende die Position (über 5 % = erfolgt)."""
+        hass, _, _ = self._morgen(schatten, minute=5, pos=60, bezug=0, pause="on", pause_seit=_min(1))
+        assert _zahl(hass, "befehl_position_helfer") == -1
+        hass.set(B["pause"], "off")
+        hass.jetzt += _min(1)
+        _lauf_mit(schatten, hass)
+        assert _ts(hass, "morgen_erfolgt_helfer") == hass.jetzt.timestamp()
 
     def test_naechster_tag_beginnt_neu(self, schatten):
         assert _fahrten(self._morgen(schatten, verpasst=1440)[2]) == [100]

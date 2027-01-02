@@ -399,6 +399,8 @@ welcher Zweig lief. Bei der Regenprüfung steht dort auch die Antwort der Vorher
 ## Beschattung
 
 > **Bei Frost den Schalter „Automatik Dachfenster“ aus lassen.** Der Blueprint erkennt Eis und Schnee nicht.
+> War der Schalter schon vor der Öffnungszeit aus, bleibt ein geschlossener Rollladen auch nach dem
+> Einschalten zu, bis du ihn von Hand öffnest, sonst bis zur nächsten Öffnungszeit.
 
 Am Tag folgt der Rollladen der Sonne, mit dem Nachtmodus schließt er, ab der Öffnungszeit öffnet er wieder.
 
@@ -459,7 +461,8 @@ den 01.01.1970, das heißt „keine“.
 
 **Anhalten:** Stopp auf der Fernbedienung hält eine laufende Fahrt an. „Automatik Dachfenster“ aus
 verhindert jede weitere, stoppt aber keine laufende. Immer beides tun: Bleibt der Schalter an, fährt er nach
-der Handpause weiter. Stoppst du gleich nach dem Start (nicht mehr als 2 % gefahren), gilt der Befehl sogar
+der Handpause weiter. Beim Morgen-Öffnen gibt es keine Handpause, da kommt der nächste Befehl schon nach gut
+2 min. Stoppst du gleich nach dem Start (nicht mehr als 2 % gefahren), gilt der Befehl sogar
 als nicht ausgeführt, und nach 5 min kommt der nächste Versuch.
 
 ### Traces und Logbuch
@@ -612,6 +615,9 @@ und im Blueprint stehen die Helfer ohne diesen Zusatz am Anfang; „Dachfenster 
 | Öffnungszeit | Datum und/oder Uhrzeit | hausweit, **nur Uhrzeit** | `mdi:weather-sunset-up` | Öffnungszeit |
 | Nachtmodus | Schalter | hausweit, an = einmal schließen | `mdi:weather-night` | Nachtmodus-Helfer |
 
+Ein neuer Helfer „Öffnungszeit“ steht auf 00:00. Stell ihn gleich ein, sonst kann der Rollladen um Mitternacht
+öffnen.
+
 Pause, Öffnungszeit und Nachtmodus sind dieselben wie für Cover Automation v2; gibt es sie schon, die vorhandenen
 nehmen.
 
@@ -668,9 +674,9 @@ einschalten.
   Befehle“ einen Empfänger gewählt hast. Sie versucht es wieder, sobald der Rollladen eine neue Position
   meldet, sonst ab der nächsten Öffnungszeit. **Schalte zuerst „Automatik Dachfenster“
   aus**, damit er nicht plötzlich anfährt. Sieh dann nach, warum er steht (Eis, Schnee, Hindernis, leerer
-  Akku), nur von innen, nie aufs Dach steigen. Ist das behoben, den Schalter wieder einschalten; die
-  Automatik versucht es dann neu, sobald der Abstand zwischen zwei Fahrten (20 min) seit dem letzten Befehl
-  um ist. Bei Frost den Schalter aus lassen.
+  Akku), nur von innen, nie aufs Dach steigen. Ist das behoben, den Schalter wieder einschalten.
+  **Der Rollladen kann dann sofort anfahren**, also vorher Hände und Werkzeug weg. Bei Frost den Schalter aus
+  lassen.
 - **Nachts:** Geht der Nachtmodus an, schließt der Rollladen einmal, auch in einer Handpause. Öffnest du ihn
   danach von Hand, bleibt er offen. Startet Home Assistant in der Nacht neu, schließt er noch einmal.
   Solange der Nachtmodus an ist, gibt es keine Beschattung, auch tagsüber nicht.
@@ -682,6 +688,8 @@ einschalten.
   öffnest, sonst bis zur nächsten Öffnungszeit. **Verstellen von Hand genügt nicht:** Bis das Morgen-Öffnen
   erledigt ist, gibt es keine Handpause. Den Pause-Schalter erst nach der Öffnungszeit einzuschalten,
   verschiebt das Öffnen nur.
+- **Öffnungszeit für morgen ändern:** erst nach Sonnenuntergang. Stellst du tagsüber eine Uhrzeit ein, die
+  nach dem heutigen Morgen-Öffnen liegt, folgt heute ein zweites, auch in einer Handpause.
 - **Fensterkontakt ohne Wert** (z. B. leere Batterie): Der Rollladen fährt dann nicht, auch nachts
   nicht.
 

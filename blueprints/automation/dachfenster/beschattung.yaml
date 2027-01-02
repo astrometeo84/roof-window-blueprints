@@ -28,8 +28,7 @@ blueprint:
 
 
     Warum er fährt oder nicht, steht im Trace unter „Geänderte Variablen“
-    (`ziel`, `p_motor`, `grund`, `fahrt_grund`). Weitere Pflichteingaben kommen
-    dazu.
+    (`ziel`, `p_motor`, `grund`, `fahrt_grund`).
 
 
     Braucht die Sensoren aus „Fläche – Sonneneinfall“ und „Fläche – Helligkeit
@@ -1492,6 +1491,9 @@ actions:
       # −1 = kein Bezug: solange eine Pause läuft, am Ende einer Handpause und
       # wenn die Öffnungszeit den Stopp aufhebt. Danach wird die erste sichere
       # Position der Bezug, auch bei offenem Fenster.
+      # Steht das Morgen-Öffnen aus und ist die Position noch nicht sicher,
+      # bleibt so lange der alte Bezug: −1 mit über 5 % hieße beim nächsten
+      # Lauf „am Ende einer Pause offen“, also erfolgt ohne Fahrt.
       ohne_bezug: "{{ bezug_alt < 0 or pausiert or hand_vorbei or stopp_frei }}"
       neuer_bezug: >-
         {{ ohne_bezug and not erster_lauf and not pausiert
@@ -1499,7 +1501,7 @@ actions:
       bezug: >-
         {%- if fahren %}{{ soll }}
         {%- elif neuer_bezug %}{{ position }}
-        {%- elif ohne_bezug %}-1
+        {%- elif ohne_bezug and (pausiert or not ausstehend) %}-1
         {%- else %}{{ bezug_alt }}
         {%- endif %}
       # Nie genau 00:00:00: Zusammen mit −1 (Pause) sähe das beim nächsten Lauf

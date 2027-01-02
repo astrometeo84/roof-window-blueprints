@@ -451,6 +451,8 @@ geprüft, ob die Tests anschlagen.
 | 7d | Beschattung: ohne Einfallswinkel nicht auf 100 % oder auch bei ungültigen Maßen; außerhalb des Morgen-Öffnens oder ohne Sonnenstand – **letztere erst nicht erkannt** (eigener Lauf), Tests ergänzt | `test_ohne_einfallswinkel_auf_100`, `test_ungueltige_stuetzpunkte_kein_oeffnen`; `test_ohne_sonnenstand_wartet_es` |
 | 7d | Beschattung: Befehl um 00:00:00 gespeichert, gespeicherte Sekunde in der Zukunft beendet die Wartezeit, erster Lauf lässt die neuen Helfer stehen | `test_befehl_um_mitternacht_nie_als_null_uhr`, `test_erster_lauf` |
 | 7d | Beschattung: Zeitpunkt in der Zukunft zählt als erledigt, verpasst oder erfolgt – **letzteres erst nicht erkannt** (eigener Lauf), Test verschärft | `test_zeitpunkt_in_der_zukunft_zaehlt_wie_keiner` |
+| 7d | Beschattung: Endet zur Öffnungszeit eine Handpause oder der Stopp, bevor die Position sicher ist, gilt das Morgen-Öffnen ohne Fahrt als erfolgt – **erst nicht erkannt** (Befund `test-manager`), Blueprint korrigiert und Test ergänzt | `test_ohne_sichere_position_zur_oeffnungszeit` |
+| 7d | Beschattung: keine Meldung nach drei Versuchen nachts; Mitternacht in UTC statt Ortszeit; „verpasst“ nicht bei offenem Fenster, ohne Rollladen oder im Nachtmodus; Pausenende im Nachtmodus; Pause erst nach der Öffnungszeit; Zeitpunkte geschrieben trotz falsch eingestelltem Helfer – **erst nicht erkannt** (Befund `test-manager`), Tests ergänzt | `test_drei_versuche_dann_stopp`; `test_befehl_um_mitternacht_nie_als_null_uhr`; `test_verpasst_nur_wenn_die_pause_schon_vorher_lief`; `test_ende_einer_pause_im_nachtmodus`; `test_pause_beginnt_erst_nach_der_oeffnungszeit`; `test_falsch_eingestellter_helfer_schreibt_nichts` |
 
 ## Workflows
 

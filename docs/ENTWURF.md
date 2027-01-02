@@ -492,9 +492,10 @@ unbekannt).
    Handpause sofort. Beginnt eine Handpause, wird die Ausgangsposition auf den letzten Befehl gesetzt,
    Zähler 0; sonst sähe ein späteres Zurückstellen wie ein nicht ausgeführter Befehl aus. Erneutes
    Verstellen wird erkannt am Auslöser (alte und neue Position), deshalb nicht, während Home Assistant
-   nicht läuft. „Raum 30 min leer“ zählt frühestens ab dem Verstellen. Die Handpause zählt ab dem Lauf,
-   der die Verstellung erkennt, wegen der Wartezeit bis zu etwa 3 min danach. Als erneutes Verstellen gilt
-   eine Änderung um mehr als 2 % gegenüber der zuletzt gemeldeten Position, auch während der Wartezeit.
+   nicht läuft oder der Rollladen nicht verfügbar ist. „Raum 30 min leer“ zählt frühestens ab dem
+   Verstellen. Die Handpause zählt ab dem Lauf, der die Verstellung erkennt, wegen der Wartezeit bis zu
+   etwa 3 min danach. Als erneutes Verstellen gilt eine Änderung um mehr als 2 % gegenüber der zuletzt
+   gemeldeten Position, auch während der Wartezeit.
    Fällt ein Präsenzsensor aus oder startet Home Assistant neu, beginnt „Raum 30 min leer“ von vorn.
    „Nächste Öffnungszeit“ richtet sich nach dem aktuellen Wert des Helfers.
 

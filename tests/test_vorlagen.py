@@ -2662,14 +2662,15 @@ class TestBeschattungHand:
         _lauf_mit(schatten, hass, _stelle(hass, 80))
         assert _hand(hass) == hass.jetzt.timestamp() and _zahl(hass, "befehl_position_helfer") == 100
 
-    @pytest.mark.parametrize(("sekunden", "ende"), [(119, False), (120, True)])
+    @pytest.mark.parametrize(("eingaben", "sekunden", "ende"), [
+        ({}, 119, False), ({}, 120, True), ({"wartezeit": 30}, 29, False), ({"wartezeit": 30}, 30, True)])
     @FAHRT_ENDE
-    def test_endet_nach_fahrt_und_wartezeit(self, schatten, raum, pos, hand, sekunden, ende):
+    def test_endet_nach_fahrt_und_wartezeit(self, schatten, raum, pos, hand, eingaben, sekunden, ende):
         """Blieb die Position gleich, endet sie dann ohne weiteres Verstellen."""
         hass = self._in_fahrt(raum, pos, hand, "closing")
         _stelle(hass, pos)
         hass.jetzt += timedelta(seconds=sekunden)
-        _lauf_mit(schatten, hass)
+        _lauf_mit(schatten, hass, **eingaben)
         assert (_hand(hass) == 0) is ende
 
     @pytest.mark.parametrize("zustand", ["opening", "closing"])
@@ -2806,8 +2807,10 @@ class TestBeschattungHand:
         assert (_hand(hass), _zahl(hass, "befehl_position_helfer")) == (0, 60)
 
     @pytest.mark.parametrize("aus", [{"pause": "on"}, {"automatik": "off"}])
-    def test_pause_beendet_die_handpause(self, schatten, aus):
-        hass = _ausfuehrung(_zimmer(raum="on"), pos=40, bezug=100, hand=_min(5), **aus)
+    @pytest.mark.parametrize("zustand", ["open", "opening", "closing"])
+    def test_pause_beendet_die_handpause(self, schatten, zustand, aus):
+        """Sofort, auch während der Fahrt."""
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=40, bezug=100, hand=_min(5), zustand=zustand, **aus)
         w, _ = _lauf_mit(schatten, hass)
         assert (_hand(hass), _zahl(hass, "befehl_position_helfer"), w["fahrt_grund"]) == (0, -1, "pausiert")
 

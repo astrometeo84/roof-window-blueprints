@@ -2628,6 +2628,16 @@ class TestBeschattungHand:
         w, _ = _lauf_mit(schatten, hass, {"id": "start"})
         assert _hand(hass) == _vor(hass, _min(30)) and w["fahrt_grund"] == "Handpause"
 
+    @pytest.mark.parametrize("zustand", ["opening", "closing"])
+    def test_hoechstdauer_beendet_nicht_waehrend_der_fahrt(self, schatten, zustand):
+        """Sonst überführe die Automatik eine gerade erst gewählte Position."""
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=90, bezug=100, hand=_min(121), zustand=zustand, seit=_min(0))
+        _lauf_mit(schatten, hass)
+        assert _hand(hass) == _vor(hass, _min(121)) and _zahl(hass, "befehl_position_helfer") == 100
+        hass.jetzt += _min(1)
+        _lauf_mit(schatten, hass, _stelle(hass, 85))
+        assert _hand(hass) == hass.jetzt.timestamp() and _zahl(hass, "befehl_position_helfer") == 100
+
     # --- Ende: Raum leer --------------------------------------------------------------
     @pytest.mark.parametrize(("raum_seit", "hand", "eingaben", "ende"), [
         (30, 60, {}, True), (29, 60, {}, False), (60, 29, {}, False), (60, 30, {}, True),
@@ -2795,6 +2805,18 @@ class TestBeschattungHand:
         t = {**_stelle(hass, 40), "id": ausloeser}
         _lauf_mit(schatten, hass, t)
         assert _hand(hass) == _vor(hass, _min(30))
+
+    @pytest.mark.parametrize("weg", ["unavailable", "unknown"])
+    def test_ausfall_und_rueckkehr_verlaengern_nicht(self, schatten, weg):
+        """Auch wenn in dieser Zeit verstellt wurde: Eine der beiden Positionen fehlt."""
+        hass = _ausfuehrung(_zimmer(raum="on"), pos=60, bezug=100, hand=_min(30))
+        eid, soll = B["rollladen"], _vor(hass, _min(30))
+        vorher = hass.zustand(eid)
+        hass.set(eid, weg).seit(eid, hass.jetzt)
+        _lauf_mit(schatten, hass, {"id": "rollladen", "from_state": vorher, "to_state": hass.zustand(eid)})
+        assert _hand(hass) == soll
+        _lauf_mit(schatten, hass, _stelle(hass, 40))
+        assert _hand(hass) == soll
 
     @pytest.mark.parametrize("fehlt", ["from_state", "to_state", "position"])
     def test_ausloeser_ohne_alte_oder_neue_position(self, schatten, fehlt):

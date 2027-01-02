@@ -662,9 +662,11 @@ einschalten.
   5 min noch einmal. Nach drei Befehlen ohne Wirkung hört sie auf; `fahrt_grund` zeigt „Stopp nach 3
   Versuchen“. Eine Meldung aufs Handy kommt nur, wenn du unter „Handbedienung und nicht ausgeführte
   Befehle“ einen Empfänger gewählt hast. Sie versucht es wieder, sobald der Rollladen eine neue Position
-  meldet, sonst ab der nächsten Öffnungszeit. **Sieh zuerst nach, warum er steht** (Eis, Schnee, Hindernis,
-  leerer Akku). Ist das behoben, geht es früher weiter, wenn du „Automatik Dachfenster“ aus- und wieder
-  einschaltest. Bei Frost den Schalter aus lassen.
+  meldet, sonst ab der nächsten Öffnungszeit. **Schalte zuerst „Automatik Dachfenster“
+  aus**, damit er nicht plötzlich anfährt. Sieh dann nach, warum er steht (Eis, Schnee, Hindernis, leerer
+  Akku), nur von innen, nie aufs Dach steigen. Ist das behoben, den Schalter wieder einschalten; die
+  Automatik versucht es dann neu, sobald der Abstand zwischen zwei Fahrten (20 min) seit dem letzten Befehl
+  um ist. Bei Frost den Schalter aus lassen.
 - **Nachts:** Der Nachtmodus schließt einmal. Öffnest du danach von Hand, bleibt der Rollladen offen.
 - **Fensterkontakt ohne Wert** (z. B. leere Batterie): Der Rollladen fährt dann nicht, auch nachts
   nicht.
